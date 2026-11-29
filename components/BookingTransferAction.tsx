@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
@@ -88,6 +89,13 @@ export default function BookingTransferAction({
   manualResolutionRequired = false,
   onComplete,
 }: Props) {
+  const paymentReturnTo =
+    typeof window !== "undefined" && window.location.pathname.startsWith("/maxapp")
+      ? "/maxapp?tab=bookings"
+      : typeof window !== "undefined" && window.location.pathname.startsWith("/miniapp")
+        ? "/miniapp?tab=bookings"
+        : "/account?tab=bookings";
+
   const [open, setOpen] = useState(false);
   const [studios, setStudios] = useState<Studio[]>([]);
   const [studioLoading, setStudioLoading] = useState(false);
@@ -304,7 +312,10 @@ export default function BookingTransferAction({
           credentials: "same-origin",
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payment_group_id: adjustmentPaymentGroupId }),
+          body: JSON.stringify({
+            payment_group_id: adjustmentPaymentGroupId,
+            return_to: paymentReturnTo,
+          }),
         });
 
         const payment = await response.json().catch(() => ({}));
@@ -406,7 +417,10 @@ export default function BookingTransferAction({
           credentials: "same-origin",
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ payment_group_id: result.payment_group_id }),
+          body: JSON.stringify({
+            payment_group_id: result.payment_group_id,
+            return_to: paymentReturnTo,
+          }),
         });
 
         const payment = await paymentResponse.json().catch(() => ({}));
