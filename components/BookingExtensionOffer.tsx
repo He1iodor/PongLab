@@ -112,12 +112,21 @@ export default function BookingExtensionOffer({ bookingId, onComplete }: Props) 
       }
 
       setMessage("Предложение принято. Подготавливаем защищённую оплату...");
+      const paymentReturnTo = window.location.pathname.startsWith("/maxapp")
+        ? "/maxapp?tab=bookings"
+        : window.location.pathname.startsWith("/miniapp")
+          ? "/miniapp?tab=bookings"
+          : "/account?tab=bookings";
+
       const paymentResponse = await fetch("/api/payments/create", {
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ payment_group_id: accepted.payment_group_id }),
+        body: JSON.stringify({
+          payment_group_id: accepted.payment_group_id,
+          return_to: paymentReturnTo,
+        }),
       });
       const payment = await paymentResponse.json().catch(() => ({}));
 
