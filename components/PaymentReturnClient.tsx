@@ -338,8 +338,10 @@ function getDisplayInfo(
 
 export default function PaymentReturnClient({
   paymentGroupId,
+  returnTo = "/account?tab=bookings",
 }: {
   paymentGroupId: string;
+  returnTo?: string;
 }) {
   const [state, setState] = useState<PaymentState>("loading");
   const [amount, setAmount] = useState<number | null>(null);
@@ -551,7 +553,7 @@ export default function PaymentReturnClient({
         <Icon size={44} className={iconColor} />
 
         <h1 className="mt-5 text-2xl font-semibold">
-          {state === "error" ? display.title : display.title}
+          {display.title}
         </h1>
 
         <p className="mt-3 text-sm leading-6 text-white/65">
@@ -595,10 +597,10 @@ export default function PaymentReturnClient({
         )}
 
         <Link
-          href="/"
+          href={returnTo}
           className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-xl bg-[#8F5BFF] px-4 text-sm font-semibold text-white transition hover:bg-[#A77BFF]"
         >
-          На главную
+          Вернуться в приложение
         </Link>
       </section>
     </main>
