@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -127,6 +128,11 @@ export default function AccountPassesPanel() {
 
   const purchase = async (plan: Plan) => {
     if (buyingPlanId) return;
+    const paymentReturnTo = window.location.pathname.startsWith("/maxapp")
+      ? "/maxapp?tab=passes"
+      : window.location.pathname.startsWith("/miniapp")
+        ? "/miniapp?tab=passes"
+        : "/account?tab=passes";
     setBuyingPlanId(plan.id);
     setError("");
     setMessage("");
@@ -173,7 +179,10 @@ export default function AccountPassesPanel() {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ payment_group_id: order.payment_group_id }),
+        body: JSON.stringify({
+          payment_group_id: order.payment_group_id,
+          return_to: paymentReturnTo,
+        }),
       });
       const payment = await paymentResponse.json().catch(() => ({}));
 
@@ -182,12 +191,7 @@ export default function AccountPassesPanel() {
       }
 
       if (payment.state === "succeeded") {
-        const returnTo = window.location.pathname.startsWith("/maxapp")
-          ? "/maxapp?tab=passes"
-          : window.location.pathname.startsWith("/miniapp")
-            ? "/miniapp?tab=passes"
-            : "/account?tab=passes";
-        window.location.assign(returnTo);
+        window.location.assign(paymentReturnTo);
         return;
       }
 
