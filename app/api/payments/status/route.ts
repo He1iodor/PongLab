@@ -36,6 +36,19 @@ type TransferOperationStatus = {
   metadata: Record<string, unknown> | null;
 };
 
+type ExtensionOperationStatus = {
+  id: string;
+  status: string;
+  completed_at: string | null;
+  metadata: Record<string, unknown> | null;
+};
+
+type PaymentOrderContext = {
+  orderType: string;
+  passStatus: string | null;
+  extensionOperation: ExtensionOperationStatus | null;
+};
+
 type LateRefundOperation = {
   id: string;
   status: string;
@@ -234,6 +247,128 @@ async function readLateRefundOperation(
   return { operation, refund };
 }
 
+async function readPaymentOrderContext(
+  paymentGroupId: string,
+  userId: string,
+): Promise<PaymentOrderContext> {
+  const config = getSupabaseConfig();
+  if (!config) throw new Error("Supabase configuration is not available.");
+
+  const headers = {
+    apikey: config.key,
+    Authorization: `Bearer ${config.key}`,
+  };
+
+  const groupUrl = new URL(`${config.url}/rest/v1/payment_groups`);
+  groupUrl.searchParams.set("select", "order_type");
+  groupUrl.searchParams.set("id", `eq.${paymentGroupId}`);
+  groupUrl.searchParams.set("user_id", `eq.${userId}`);
+  groupUrl.searchParams.set("limit", "1");
+
+  const groupResponse = await fetch(groupUrl, {
+    headers,
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (!groupResponse.ok) {
+    console.error("[payment-status] payment order lookup failed", {
+      httpStatus: groupResponse.status,
+    });
+    throw new Error("Payment order lookup failed.");
+  }
+
+  const groupRows: unknown = await groupResponse.json();
+
+  if (
+    !Array.isArray(groupRows) ||
+    !groupRows[0] ||
+    typeof groupRows[0].order_type !== "string"
+  ) {
+    throw new Error("Payment order type was not found.");
+  }
+
+  const orderType = groupRows[0].order_type as string;
+
+  const [extensionOperation, passStatus] = await Promise.all([
+    (async (): Promise<ExtensionOperationStatus | null> => {
+      const target = new URL(`${config.url}/rest/v1/booking_operations`);
+
+      target.searchParams.set(
+        "select",
+        "id,status,completed_at,metadata",
+      );
+      target.searchParams.set("user_id", `eq.${userId}`);
+      target.searchParams.set(
+        "adjustment_payment_group_id",
+        `eq.${paymentGroupId}`,
+      );
+      target.searchParams.set("operation_type", "eq.extension_offer");
+      target.searchParams.set("limit", "1");
+
+      const response = await fetch(target, {
+        headers,
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!response.ok) {
+        console.error("[payment-status] extension operation lookup failed", {
+          httpStatus: response.status,
+        });
+        throw new Error("Extension operation lookup failed.");
+      }
+
+      const rows: unknown = await response.json();
+
+      if (!Array.isArray(rows)) {
+        throw new Error("Invalid extension operation response.");
+      }
+
+      return (rows[0] as ExtensionOperationStatus | undefined) ?? null;
+    })(),
+
+    (async (): Promise<string | null> => {
+      if (orderType !== "pass_purchase") return null;
+
+      const target = new URL(`${config.url}/rest/v1/user_passes`);
+
+      target.searchParams.set("select", "status");
+      target.searchParams.set("user_id", `eq.${userId}`);
+      target.searchParams.set(
+        "purchase_payment_group_id",
+        `eq.${paymentGroupId}`,
+      );
+      target.searchParams.set("limit", "1");
+
+      const response = await fetch(target, {
+        headers,
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!response.ok) {
+        console.error("[payment-status] pass purchase lookup failed", {
+          httpStatus: response.status,
+        });
+        throw new Error("Pass purchase lookup failed.");
+      }
+
+      const rows: unknown = await response.json();
+
+      if (!Array.isArray(rows)) {
+        throw new Error("Invalid pass purchase response.");
+      }
+
+      const row = rows[0] as { status?: unknown } | undefined;
+
+      return typeof row?.status === "string" ? row.status : null;
+    })(),
+  ]);
+
+  return { orderType, passStatus, extensionOperation };
+}
+
 function hasManualResolution(
   metadata: Record<string, unknown> | null,
 ) {
@@ -356,6 +491,11 @@ export async function GET(request: NextRequest) {
       userId,
     );
 
+    const orderContext = await readPaymentOrderContext(
+      paymentGroupId,
+      userId,
+    );
+
     const baseState =
       group.payment_status === "succeeded"
         ? "succeeded"
@@ -365,6 +505,18 @@ export async function GET(request: NextRequest) {
               group.payment_status === "failed"
             ? "cancelled"
             : "pending";
+
+    const purpose =
+      orderContext.extensionOperation ||
+      orderContext.orderType === "extension_adjustment"
+        ? "extension"
+        : orderContext.orderType === "pass_purchase"
+          ? "pass_purchase"
+          : transferOperation
+            ? "transfer_adjustment"
+            : orderContext.orderType === "booking_services"
+              ? "booking_services"
+              : "booking";
 
     const refundRequired =
       syncResult?.databaseResult ===
@@ -417,6 +569,40 @@ export async function GET(request: NextRequest) {
 
     if (lateRefundState) {
       state = lateRefundState;
+    } else if (purpose === "extension") {
+      if (group.payment_status === "succeeded") {
+        state =
+          orderContext.extensionOperation?.status === "completed"
+            ? "extension_completed"
+            : "extension_review";
+      } else if (monitorLatePayment) {
+        state = "extension_monitoring";
+      } else if (group.payment_status === "pending") {
+        state = "extension_pending";
+      } else if (
+        group.payment_status === "cancelled" ||
+        group.payment_status === "failed"
+      ) {
+        state = "extension_cancelled";
+      } else {
+        state = "extension_review";
+      }
+    } else if (purpose === "pass_purchase") {
+      if (group.payment_status === "succeeded") {
+        state =
+          orderContext.passStatus === "active"
+            ? "pass_activated"
+            : "pass_review";
+      } else if (group.payment_status === "pending") {
+        state = "pass_pending";
+      } else if (
+        group.payment_status === "cancelled" ||
+        group.payment_status === "failed"
+      ) {
+        state = "pass_cancelled";
+      } else {
+        state = "pass_review";
+      }
     } else if (transferOperation) {
       if (refundRequired) {
         state = "transfer_refund_required";
@@ -446,6 +632,7 @@ export async function GET(request: NextRequest) {
     }
 
     const confirmationMissing =
+      (purpose === "booking" || purpose === "booking_services") &&
       !transferOperation &&
       !lateOperation &&
       group.payment_status === "succeeded" &&
@@ -472,9 +659,11 @@ export async function GET(request: NextRequest) {
         refund_required: refundRequired,
         confirmation_missing: confirmationMissing,
 
-        purpose: transferOperation
-          ? "transfer_adjustment"
-          : "booking",
+        purpose,
+        extension_status: orderContext.extensionOperation?.status ?? null,
+        extension_completed_at:
+          orderContext.extensionOperation?.completed_at ?? null,
+        pass_status: orderContext.passStatus,
 
         transfer_status: transferOperation?.status ?? null,
         transfer_completed_at:
