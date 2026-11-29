@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -8,6 +7,7 @@ type Props = {
   bookingId: string;
   paymentGroupId: string;
   expiresAt: string;
+  returnTo?: string;
   onComplete: () => void;
 };
 
@@ -23,6 +23,7 @@ export default function UnpaidHoldActions({
   bookingId,
   paymentGroupId,
   expiresAt,
+  returnTo = "/account?tab=bookings",
   onComplete,
 }: Props) {
   const [now, setNow] = useState(Date.now());
@@ -64,6 +65,7 @@ export default function UnpaidHoldActions({
         },
         body: JSON.stringify({
           payment_group_id: paymentGroupId,
+          return_to: returnTo,
         }),
       });
 
@@ -79,7 +81,7 @@ export default function UnpaidHoldActions({
         window.location.assign(
           `/payment/return?payment_group_id=${encodeURIComponent(
             paymentGroupId,
-          )}`,
+          )}&return_to=${encodeURIComponent(returnTo)}`,
         );
         return;
       }
