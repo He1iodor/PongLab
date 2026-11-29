@@ -291,8 +291,6 @@ export default function BookingCalendar({
   const [confirmedMessage, setConfirmedMessage] = useState("");
   const selectionInitialized = useRef(false);
 
-  void returnTo;
-
   const selectedStudio = useMemo(
     () => studios.find((studio) => studio.id === studioId) ?? null,
     [studios, studioId],
@@ -922,6 +920,10 @@ export default function BookingCalendar({
         credentials: "same-origin",
         body: JSON.stringify({
           payment_group_id: holdResult.payment_group_id,
+          return_to:
+            returnTo === "/maxapp?tab=new" || returnTo === "/miniapp?tab=new"
+              ? returnTo
+              : "/account?tab=bookings",
         }),
       });
 
@@ -940,6 +942,10 @@ export default function BookingCalendar({
         window.location.assign(
           `/payment/return?payment_group_id=${encodeURIComponent(
             holdResult.payment_group_id,
+          )}&return_to=${encodeURIComponent(
+            returnTo === "/maxapp?tab=new" || returnTo === "/miniapp?tab=new"
+              ? returnTo
+              : "/account?tab=bookings",
           )}`,
         );
 
