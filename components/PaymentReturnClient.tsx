@@ -25,6 +25,15 @@ type PaymentState =
   | "transfer_refunded"
   | "transfer_monitoring"
   | "transfer_review"
+  | "extension_completed"
+  | "extension_review"
+  | "extension_monitoring"
+  | "extension_pending"
+  | "extension_cancelled"
+  | "pass_activated"
+  | "pass_review"
+  | "pass_pending"
+  | "pass_cancelled"
   | "review_required"
   | "late_refund_pending"
   | "late_refunded"
@@ -39,7 +48,10 @@ type PaymentStatusResponse = {
   monitor_late_payment?: boolean;
   refund_required?: boolean;
   confirmation_missing?: boolean;
-  purpose?: "booking" | "transfer_adjustment";
+  purpose?: "booking" | "booking_services" | "transfer_adjustment" | "extension" | "pass_purchase";
+  extension_status?: string | null;
+  extension_completed_at?: string | null;
+  pass_status?: string | null;
   transfer_status?: string | null;
   transfer_completed_at?: string | null;
   transfer_manual_resolution_required?: boolean;
@@ -53,9 +65,7 @@ function money(value: number) {
   }).format(value);
 }
 
-function resolvedState(
-  result: PaymentStatusResponse,
-): PaymentState {
+function resolvedState(result: PaymentStatusResponse): PaymentState {
   if (
     result.state === "late_refunded" ||
     result.state?.startsWith("late_refund_")
@@ -63,17 +73,16 @@ function resolvedState(
     return result.state;
   }
 
-  if (result.state?.startsWith("transfer_")) {
+  if (
+    result.state?.startsWith("transfer_") ||
+    result.state?.startsWith("extension_") ||
+    result.state?.startsWith("pass_")
+  ) {
     return result.state;
   }
 
-  if (result.refund_required) {
-    return "refund_required";
-  }
-
-  if (result.confirmation_missing) {
-    return "review_required";
-  }
+  if (result.refund_required) return "refund_required";
+  if (result.confirmation_missing) return "review_required";
 
   return result.state ?? "pending";
 }
@@ -89,10 +98,242 @@ function isTerminalState(state: PaymentState) {
     "transfer_refund_required",
     "transfer_refunded",
     "transfer_review",
+    "extension_completed",
+    "extension_cancelled",
+    "extension_review",
+    "pass_activated",
+    "pass_cancelled",
+    "pass_review",
     "review_required",
     "late_refunded",
     "late_refund_review",
   ].includes(state);
+}
+
+type DisplayInfo = {
+  title: string;
+  description: string;
+  kind: "success" | "pending" | "error" | "warning";
+};
+
+function getDisplayInfo(
+  state: PaymentState,
+  monitoringLatePayment: boolean,
+  manualResolutionRequired: boolean,
+): DisplayInfo {
+  switch (state) {
+    case "late_refund_pending":
+      return {
+        title: "Возврат обрабатывается",
+        description:
+          "YooKassa подтвердила позднюю оплату после закрытия резерва. Бронирование не восстановлено. Мы отправили полный возврат и проверяем его подтверждение. Не создавайте новую оплату.",
+        kind: "pending",
+      };
+
+    case "late_refunded":
+      return {
+        title: "Оплата возвращена",
+        description:
+          "YooKassa подтвердила полный возврат поздней оплаты. Бронирование не восстановлено. Срок поступления средств на счёт зависит от банка.",
+        kind: "success",
+      };
+
+    case "late_refund_review":
+      return {
+        title: "Возврат требует проверки",
+        description:
+          "YooKassa подтвердила позднюю оплату, но автоматический возврат не завершён. Бронирование не восстановлено. Не оплачивайте повторно и обратитесь к администрации PongLab.",
+        kind: "warning",
+      };
+
+    case "transfer_completed":
+      return {
+        title: "Перенос выполнен",
+        description:
+          "Доплата подтверждена. Перенос бронирования завершён. Новые клуб, дата и время доступны в личном кабинете.",
+        kind: "success",
+      };
+
+    case "transfer_pending":
+      return {
+        title: "Ожидаем доплату за перенос",
+        description:
+          "YooKassa ещё обрабатывает платёж. Исходное бронирование остаётся активным до подтверждения доплаты. Проверяем статус автоматически. Не оплачивайте повторно.",
+        kind: "pending",
+      };
+
+    case "transfer_monitoring":
+      return {
+        title: "Проверяем платёж за перенос",
+        description:
+          "Время ожидания подтверждения истекло, поэтому перенос пока не выполнен. Мы продолжаем проверять YooKassa на случай задержки ответа. Исходная бронь остаётся без изменений. Не создавайте повторную оплату.",
+        kind: "pending",
+      };
+
+    case "transfer_cancelled":
+      return {
+        title: "Доплата не прошла",
+        description:
+          "Перенос не выполнен. Исходное бронирование сохранено без изменений. Если условия переноса ещё соблюдаются, можно начать новую операцию из личного кабинета.",
+        kind: "error",
+      };
+
+    case "transfer_refund_required":
+      return {
+        title: "Требуется возврат доплаты",
+        description:
+          "YooKassa подтвердила платёж после закрытия резерва для переноса. Перенос не выполнен, исходная бронь сохранена. Не создавайте повторную оплату или перенос. Обратитесь к администрации PongLab для сверки и возврата.",
+        kind: "warning",
+      };
+
+    case "transfer_refunded":
+      return {
+        title: "Доплата возвращена",
+        description:
+          "Возврат доплаты за перенос подтверждён. Исходное бронирование не изменено. Срок поступления средств зависит от банка.",
+        kind: "success",
+      };
+
+    case "transfer_review":
+      return {
+        title: "Перенос требует проверки",
+        description:
+          "Платёжная группа и операция переноса находятся в несогласованном состоянии. Мы не можем подтвердить завершение переноса автоматически. Не создавайте новую оплату или перенос. Обратитесь к администрации PongLab.",
+        kind: "warning",
+      };
+
+    case "extension_completed":
+      return {
+        title: "Продление успешно",
+        description:
+          "Оплата подтверждена, и дополнительный час добавлен к вашей тренировке. Новое время окончания можно проверить в личном кабинете.",
+        kind: "success",
+      };
+
+    case "extension_pending":
+      return {
+        title: "Ожидаем оплату продления",
+        description:
+          "YooKassa ещё обрабатывает платёж за дополнительный час. Проверяем статус автоматически. Не создавайте повторную оплату.",
+        kind: "pending",
+      };
+
+    case "extension_monitoring":
+      return {
+        title: "Проверяем оплату продления",
+        description:
+          "Ответ платёжного сервиса задерживается. Мы продолжаем проверять статус. Не оплачивайте продление повторно, пока не выяснено состояние текущего платежа.",
+        kind: "pending",
+      };
+
+    case "extension_cancelled":
+      return {
+        title: "Оплата продления не завершена",
+        description:
+          "Дополнительный час не подтверждён. Проверьте состояние платежа в личном кабинете. Если деньги были списаны, обратитесь к администрации PongLab.",
+        kind: "error",
+      };
+
+    case "extension_review":
+      return {
+        title: "Продление требует проверки",
+        description:
+          "Платёж отмечен как успешный, но система не подтвердила завершение продления. Не создавайте повторную оплату. Обратитесь к администрации PongLab для проверки операции.",
+        kind: "warning",
+      };
+
+    case "pass_activated":
+      return {
+        title: "Абонемент активирован",
+        description:
+          "Оплата прошла успешно. Абонемент активирован и доступен в личном кабинете. Там можно проверить количество оставшихся занятий и срок действия.",
+        kind: "success",
+      };
+
+    case "pass_pending":
+      return {
+        title: "Ожидаем оплату абонемента",
+        description:
+          "YooKassa ещё обрабатывает платёж. Проверяем статус автоматически. Не создавайте повторную оплату.",
+        kind: "pending",
+      };
+
+    case "pass_cancelled":
+      return {
+        title: "Покупка абонемента не завершена",
+        description:
+          "Оплата не была подтверждена. Абонемент не активирован. Проверьте состояние платежа перед повторной покупкой.",
+        kind: "error",
+      };
+
+    case "pass_review":
+      return {
+        title: "Покупка абонемента требует проверки",
+        description:
+          "Платёж отмечен как успешный, но система не подтвердила активацию абонемента. Не оплачивайте покупку повторно. Обратитесь к администрации PongLab.",
+        kind: "warning",
+      };
+
+    case "succeeded":
+      return {
+        title: "Оплата прошла успешно",
+        description:
+          "Бронирование подтверждено. Информация о нём появится в личном кабинете.",
+        kind: "success",
+      };
+
+    case "refunded":
+      return {
+        title: "Возврат оформлен",
+        description:
+          "Возврат подтверждён PongLab. Срок поступления средств на счёт зависит от банка и платёжной системы.",
+        kind: "success",
+      };
+
+    case "refund_required":
+      return {
+        title: "Нужна проверка возврата",
+        description:
+          "Платёж подтвердился уже после закрытия временного резерва. Бронь не восстановлена, чтобы не занять время, которое могло быть выбрано другим клиентом. Свяжитесь с администрацией PongLab: мы сверим операцию и оформим возврат.",
+        kind: "warning",
+      };
+
+    case "review_required":
+      return {
+        title: "Требуется проверка бронирования",
+        description:
+          "Платёж отмечен как успешный, но система не подтвердила активное бронирование. Не создавайте новую оплату. Обратитесь к администрации PongLab для сверки операции.",
+        kind: "warning",
+      };
+
+    case "cancelled":
+      return {
+        title: monitoringLatePayment
+          ? "Резерв закрыт — проверяем платёж"
+          : "Платёж не завершён",
+        description: monitoringLatePayment
+          ? "Подтверждение не поступило в отведённые 5 минут, поэтому резерв закрыт. Мы продолжаем проверять статус у YooKassa на случай задержки. Не оплачивайте бронирование повторно."
+          : "Оплата не была подтверждена в течение 5 минут или YooKassa отклонила операцию. Резерв закрыт. Если деньги всё же списались, не создавайте повторную оплату — свяжитесь с администрацией PongLab.",
+        kind: "error",
+      };
+
+    case "pending":
+    case "loading":
+      return {
+        title: "Проверяем оплату",
+        description:
+          "Платёж ещё обрабатывается или уведомление от платёжного сервиса не поступило. Проверяем статус автоматически. Не оплачивайте бронирование повторно.",
+        kind: "pending",
+      };
+
+    default:
+      return {
+        title: "Не удалось проверить оплату",
+        description:
+          "Не удалось получить актуальный статус платежа. Автоматическая проверка будет повторена. Не создавайте новый платёж, пока не выяснено состояние текущего.",
+        kind: "warning",
+      };
+  }
 }
 
 export default function PaymentReturnClient({
@@ -100,17 +341,13 @@ export default function PaymentReturnClient({
 }: {
   paymentGroupId: string;
 }) {
-  const [state, setState] =
-    useState<PaymentState>("loading");
+  const [state, setState] = useState<PaymentState>("loading");
   const [amount, setAmount] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
-  const [monitoringLatePayment, setMonitoringLatePayment] =
-    useState(false);
-  const [manualResolutionRequired, setManualResolutionRequired] =
-    useState(false);
+  const [monitoringLatePayment, setMonitoringLatePayment] = useState(false);
+  const [manualResolutionRequired, setManualResolutionRequired] = useState(false);
 
-  // Убираем технические параметры Vercel из адресной строки.
   useEffect(() => {
     const url = new URL(window.location.href);
 
@@ -130,27 +367,21 @@ export default function PaymentReturnClient({
     );
   }, []);
 
-  const applyResult = useCallback(
-    (result: PaymentStatusResponse) => {
-      setAmount(
-        typeof result.amount_rub === "number"
-          ? result.amount_rub
-          : null,
-      );
+  const applyResult = useCallback((result: PaymentStatusResponse) => {
+    setAmount(
+      typeof result.amount_rub === "number"
+        ? result.amount_rub
+        : null,
+    );
 
-      setMonitoringLatePayment(
-        Boolean(result.monitor_late_payment),
-      );
+    setMonitoringLatePayment(Boolean(result.monitor_late_payment));
+    setManualResolutionRequired(
+      Boolean(result.transfer_manual_resolution_required),
+    );
 
-      setManualResolutionRequired(
-        Boolean(result.transfer_manual_resolution_required),
-      );
-
-      setError("");
-      setState(resolvedState(result));
-    },
-    [],
-  );
+    setError("");
+    setState(resolvedState(result));
+  }, []);
 
   const checkPayment = useCallback(
     async (manual = false) => {
@@ -200,9 +431,6 @@ export default function PaymentReturnClient({
     [paymentGroupId, applyResult],
   );
 
-  // Опрос продолжается для pending, transfer_monitoring
-  // и late_refund_pending.
-  // После подтверждённого или окончательного статуса прекращается.
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -247,12 +475,11 @@ export default function PaymentReturnClient({
 
         const nextState = resolvedState(result);
 
-        if (isTerminalState(nextState)) {
-          return;
-        }
+        if (isTerminalState(nextState)) return;
 
         if (
           nextState === "transfer_monitoring" ||
+          nextState === "extension_monitoring" ||
           result.monitor_late_payment
         ) {
           nextDelay = 30_000;
@@ -289,402 +516,67 @@ export default function PaymentReturnClient({
     (state === "cancelled" && monitoringLatePayment) ||
     state === "transfer_pending" ||
     state === "transfer_monitoring" ||
+    state === "extension_pending" ||
+    state === "extension_monitoring" ||
+    state === "pass_pending" ||
     state === "late_refund_pending";
+
+  const display = getDisplayInfo(
+    state,
+    monitoringLatePayment,
+    manualResolutionRequired,
+  );
+
+  const Icon =
+    display.kind === "success"
+      ? CheckCircle2
+      : display.kind === "pending"
+        ? Clock3
+        : display.kind === "error"
+          ? XCircle
+          : AlertTriangle;
+
+  const iconColor =
+    display.kind === "success"
+      ? "text-emerald-300"
+      : display.kind === "pending"
+        ? "text-[#A77BFF]"
+        : display.kind === "error"
+          ? "text-rose-300"
+          : "text-amber-300";
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#090B18] px-4 py-10 text-white">
       <section className="w-full max-w-xl rounded-3xl border border-white/10 bg-[#111427] p-6 shadow-2xl sm:p-8">
-        {state === "late_refund_pending" ? (
-          <>
-            <Clock3 size={44} className="text-amber-300" />
+        <Icon size={44} className={iconColor} />
 
-            <h1 className="mt-5 text-2xl font-semibold">
-              Возврат обрабатывается
-            </h1>
+        <h1 className="mt-5 text-2xl font-semibold">
+          {state === "error" ? display.title : display.title}
+        </h1>
 
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              YooKassa подтвердила позднюю оплату после закрытия резерва.
-              Бронирование не восстановлено. Мы отправили полный возврат
-              и проверяем его подтверждение. Не создавайте новую оплату.
-            </p>
+        <p className="mt-3 text-sm leading-6 text-white/65">
+          {state === "error" && error
+            ? error
+            : display.description}
+        </p>
 
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "late_refunded" ? (
-          <>
-            <CheckCircle2 size={44} className="text-emerald-300" />
+        {state === "transfer_review" && manualResolutionRequired && (
+          <p className="mt-3 text-xs leading-5 text-amber-200">
+            Для операции установлена необходимость ручного разрешения.
+          </p>
+        )}
 
-            <h1 className="mt-5 text-2xl font-semibold">
-              Оплата возвращена
-            </h1>
+        {amount !== null && (
+          <p className="mt-4 text-lg font-semibold">
+            {money(amount)}
+          </p>
+        )}
 
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              YooKassa подтвердила полный возврат поздней оплаты.
-              Бронирование не восстановлено. Срок поступления средств
-              на счёт зависит от банка.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "late_refund_review" ? (
-          <>
-            <AlertTriangle size={44} className="text-amber-300" />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Возврат требует проверки
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              YooKassa подтвердила позднюю оплату, но автоматический возврат
-              не завершён. Бронирование не восстановлено. Не оплачивайте
-              повторно и обратитесь к администрации PongLab для проверки.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "transfer_completed" ? (
-          <>
-            <CheckCircle2
-              size={44}
-              className="text-emerald-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Перенос выполнен
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              Доплата подтверждена. Перенос бронирования завершён.
-              Новые клуб, дата и время доступны в личном кабинете.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "transfer_pending" ? (
-          <>
-            <Clock3
-              size={44}
-              className="text-[#A77BFF]"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Ожидаем доплату за перенос
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              YooKassa ещё обрабатывает платёж. Исходное бронирование
-              остаётся активным до подтверждения доплаты.
-              Проверяем статус автоматически. Не оплачивайте повторно.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "transfer_monitoring" ? (
-          <>
-            <Clock3
-              size={44}
-              className="text-amber-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Проверяем платёж за перенос
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              Время ожидания подтверждения истекло, поэтому перенос
-              пока не выполнен. Мы продолжаем проверять YooKassa
-              на случай задержки ответа. Исходная бронь остаётся
-              без изменений. Не создавайте повторную оплату.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "transfer_cancelled" ? (
-          <>
-            <XCircle
-              size={44}
-              className="text-rose-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Доплата не прошла
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              Перенос не выполнен. Исходное бронирование сохранено
-              без изменений. Если условия переноса ещё соблюдаются,
-              можно начать новую операцию из личного кабинета.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "transfer_refund_required" ? (
-          <>
-            <AlertTriangle
-              size={44}
-              className="text-amber-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Требуется возврат доплаты
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              YooKassa подтвердила платёж после закрытия резерва
-              для переноса. Перенос не выполнен, исходная бронь
-              сохранена. Не создавайте повторную оплату или перенос.
-              Обратитесь к администрации PongLab для сверки и возврата.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "transfer_refunded" ? (
-          <>
-            <CheckCircle2
-              size={44}
-              className="text-emerald-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Доплата возвращена
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              Возврат доплаты за перенос подтверждён.
-              Исходное бронирование не изменено.
-              Срок поступления средств зависит от банка.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "transfer_review" ? (
-          <>
-            <AlertTriangle
-              size={44}
-              className="text-amber-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Перенос требует проверки
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              Платёжная группа и операция переноса находятся
-              в несогласованном состоянии. Мы не можем подтвердить
-              завершение переноса автоматически.
-              Не создавайте новую оплату или перенос.
-              Обратитесь к администрации PongLab.
-            </p>
-
-            {manualResolutionRequired && (
-              <p className="mt-3 text-xs leading-5 text-amber-200">
-                Для операции установлена необходимость ручного разрешения.
-              </p>
-            )}
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "succeeded" ? (
-          <>
-            <CheckCircle2
-              size={44}
-              className="text-emerald-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Оплата прошла успешно
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              Бронирование подтверждено. Информация о нём
-              появится в личном кабинете.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "refunded" ? (
-          <>
-            <CheckCircle2
-              size={44}
-              className="text-emerald-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Возврат оформлен
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              Возврат подтверждён PongLab. Срок поступления средств
-              на счёт зависит от банка и платёжной системы.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "refund_required" ? (
-          <>
-            <XCircle
-              size={44}
-              className="text-amber-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Нужна проверка возврата
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              Платёж подтвердился уже после закрытия временного резерва.
-              Бронь не восстановлена, чтобы не занять время, которое
-              могло быть выбрано другим клиентом. Свяжитесь с
-              администрацией PongLab: мы сверим операцию и оформим
-              возврат.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "review_required" ? (
-          <>
-            <AlertTriangle
-              size={44}
-              className="text-amber-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Требуется проверка бронирования
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              Платёж отмечен как успешный, но система не подтвердила
-              активное бронирование. Не создавайте новую оплату.
-              Обратитесь к администрации PongLab для сверки операции.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "cancelled" ? (
-          <>
-            <XCircle
-              size={44}
-              className="text-rose-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              {monitoringLatePayment
-                ? "Резерв закрыт — проверяем платёж"
-                : "Платёж не завершён"}
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              {monitoringLatePayment
-                ? "Подтверждение не поступило в отведённые 5 минут, поэтому резерв закрыт. Мы продолжаем проверять статус у YooKassa на случай задержки. Не оплачивайте бронирование повторно."
-                : "Оплата не была подтверждена в течение 5 минут или YooKassa отклонила операцию. Резерв закрыт. Если деньги всё же списались, не создавайте повторную оплату — свяжитесь с администрацией PongLab."}
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : state === "pending" || state === "loading" ? (
-          <>
-            <Clock3
-              size={44}
-              className="text-[#A77BFF]"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Проверяем оплату
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              Платёж ещё обрабатывается или уведомление от платёжного
-              сервиса не поступило. Проверяем статус автоматически.
-              Не оплачивайте бронирование повторно.
-            </p>
-
-            {amount !== null && (
-              <p className="mt-4 text-lg font-semibold">
-                {money(amount)}
-              </p>
-            )}
-          </>
-        ) : (
-          <>
-            <XCircle
-              size={44}
-              className="text-amber-300"
-            />
-
-            <h1 className="mt-5 text-2xl font-semibold">
-              Не удалось проверить оплату
-            </h1>
-
-            <p className="mt-3 text-sm leading-6 text-white/65">
-              {error}
-            </p>
-
-            <p className="mt-2 text-xs leading-5 text-white/45">
-              Автоматическая проверка будет повторена.
-              Не создавайте новый платёж, пока не выяснено
-              состояние текущего.
-            </p>
-          </>
+        {state === "error" && (
+          <p className="mt-2 text-xs leading-5 text-white/45">
+            Автоматическая проверка будет повторена. Не создавайте новый
+            платёж, пока не выяснено состояние текущего.
+          </p>
         )}
 
         {showManualCheck && (
