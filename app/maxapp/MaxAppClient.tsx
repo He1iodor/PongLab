@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -190,7 +191,7 @@ export default function MaxAppClient() {
 
     const timer = window.setInterval(
       () => void loadUnreadCount(),
-      30000,
+      3000,
     );
 
     const refreshOnFocus = () => void loadUnreadCount();
@@ -372,6 +373,7 @@ export default function MaxAppClient() {
                       onCreateBooking={() => setTab("new")}
                       showTransferActions={true}
                       doorRequestChannel="web"
+                      paymentReturnTo="/maxapp?tab=bookings"
                     />
                     <AccountBookingExtrasPanel />
                   </div>
