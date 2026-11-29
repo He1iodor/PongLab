@@ -200,7 +200,7 @@ export default function MiniAppClient() {
 
     const timer = window.setInterval(
       () => void loadUnreadCount(),
-      30000,
+      3000,
     );
 
     const refreshOnFocus = () => void loadUnreadCount();
@@ -379,6 +379,7 @@ export default function MiniAppClient() {
                       onCreateBooking={() => setTab("new")}
                       showTransferActions={true}
                       doorRequestChannel="telegram"
+                      paymentReturnTo="/miniapp?tab=bookings"
                     />
                     <AccountBookingExtrasPanel />
                   </div>
