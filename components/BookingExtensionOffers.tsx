@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -39,6 +40,18 @@ function clock(value: string, timezone: string) {
   } catch {
     return value;
   }
+}
+
+function getPaymentReturnTo() {
+  if (window.location.pathname.startsWith("/maxapp")) {
+    return "/maxapp?tab=bookings";
+  }
+
+  if (window.location.pathname.startsWith("/miniapp")) {
+    return "/miniapp?tab=bookings";
+  }
+
+  return "/account?tab=bookings";
 }
 
 export default function BookingExtensionOffers() {
@@ -103,7 +116,10 @@ export default function BookingExtensionOffers() {
         credentials: "same-origin",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ payment_group_id: paymentGroupId }),
+        body: JSON.stringify({
+          payment_group_id: paymentGroupId,
+          return_to: getPaymentReturnTo(),
+        }),
       });
       const paymentData = await payment.json().catch(() => ({}));
 
