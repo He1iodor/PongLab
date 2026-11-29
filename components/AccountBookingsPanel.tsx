@@ -469,10 +469,12 @@ export default function AccountBookingsPanel({
   onCreateBooking,
   showTransferActions = true,
   doorRequestChannel = "web",
+  paymentReturnTo = "/account?tab=bookings",
 }: {
   onCreateBooking: () => void;
   showTransferActions?: boolean;
   doorRequestChannel?: "web" | "telegram";
+  paymentReturnTo?: string;
 }) {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
@@ -872,6 +874,7 @@ export default function AccountBookingsPanel({
                       bookingId={booking.id}
                       paymentGroupId={booking.payment_group_id}
                       expiresAt={booking.hold_expires_at}
+                      returnTo={paymentReturnTo}
                       onComplete={refreshBookings}
                     />
                   )}
