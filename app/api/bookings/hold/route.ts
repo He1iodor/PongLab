@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { GET as getAvailability } from "@/app/api/availability/route";
 import {
@@ -28,6 +27,7 @@ type AdvancedOrderResult = {
   state?: string;
   next_step?: string;
   payment_group_id?: string | null;
+  studio_id?: string | null;
   bookings?: Array<{
     id: string;
     start_at: string;
@@ -315,9 +315,10 @@ export async function POST(request: NextRequest) {
           return errorResponse("Предыдущий резерв истёк. Выберите слоты заново.", 409);
         }
 
-        // Для этой проверки нужна версия RPC из миграции
-        // 20261130100000_harden_pass_service_idempotency.sql.
+        // RPC должен вернуть идентификаторы для полной проверки идемпотентности,
+        // включая студию из миграции 20261130120000_harden_booking_order_studio_idempotency.sql.
         if (
+          !isUuid(existing.studio_id) ||
           (existing.funding_method !== "cash" && existing.funding_method !== "pass") ||
           !Array.isArray(existing.service_ids) ||
           existing.service_ids.some((id) => !isUuid(id)) ||
@@ -325,6 +326,13 @@ export async function POST(request: NextRequest) {
         ) {
           console.error("Existing booking order is missing idempotency identity fields.");
           return errorResponse("Не удалось проверить параметры предыдущего заказа. Повторите попытку позже.", 503);
+        }
+
+        if (existing.studio_id.toLowerCase() !== studioId.toLowerCase()) {
+          return errorResponse(
+            "Ключ предыдущего заказа уже использован для другого клуба. Обновите страницу и повторите выбор.",
+            409,
+          );
         }
 
         const existingPassId = existing.user_pass_id ?? null;
