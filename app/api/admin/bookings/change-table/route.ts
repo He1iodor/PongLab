@@ -23,6 +23,26 @@ type ChangeTableResult = {
   price_rub?: number;
 };
 
+type BookingRow = {
+  id: string;
+  table_id: string;
+  start_at: string;
+  end_at: string;
+  status: string;
+};
+
+type TableRow = {
+  id: string;
+  name: string;
+  studio_id: string;
+  is_active: boolean;
+};
+
+type OccupiedBookingRow = {
+  id: string;
+  table_id: string;
+};
+
 function errorResponse(message: string, status: number) {
   return NextResponse.json(
     { error: message },
@@ -49,6 +69,53 @@ function isUuid(value: unknown): value is string {
   );
 }
 
+function apiHeaders(key: string) {
+  return {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+  };
+}
+
+function buildInFilter(ids: string[]) {
+  return `in.(${ids.join(",")})`;
+}
+
+async function getRows<T>(
+  url: string,
+  key: string,
+  table: string,
+  params: Record<string, string>,
+): Promise<T[]> {
+  const target = new URL(`${url}/rest/v1/${table}`);
+
+  for (const [name, value] of Object.entries(params)) {
+    target.searchParams.set(name, value);
+  }
+
+  const response = await fetch(target, {
+    headers: apiHeaders(key),
+    cache: "no-store",
+  });
+
+  if (!response.ok) {
+    console.error(
+      `Change-table query failed (${table}):`,
+      response.status,
+      await response.text(),
+    );
+
+    throw new Error("Не удалось загрузить данные столов.");
+  }
+
+  const rows: unknown = await response.json();
+
+  if (!Array.isArray(rows)) {
+    throw new Error("Сервер вернул некорректные данные.");
+  }
+
+  return rows as T[];
+}
+
 function mapRpcError(error: RpcError): {
   message: string;
   status: number;
@@ -62,9 +129,7 @@ function mapRpcError(error: RpcError): {
     .join(" ")
     .toLowerCase();
 
-  if (
-    message.includes("owner access required")
-  ) {
+  if (message.includes("owner access required")) {
     return {
       message: "Недостаточно прав для выполнения операции.",
       status: 403,
@@ -90,9 +155,7 @@ function mapRpcError(error: RpcError): {
     };
   }
 
-  if (
-    message.includes("target table is occupied")
-  ) {
+  if (message.includes("target table is occupied")) {
     return {
       message: "На выбранное время этот стол уже занят.",
       status: 409,
@@ -135,6 +198,153 @@ function mapRpcError(error: RpcError): {
     message: "Не удалось изменить стол бронирования.",
     status: 503,
   };
+}
+
+/**
+ * GET /api/admin/bookings/change-table?booking_id=UUID
+ *
+ * Возвращает столы только того клуба, в котором находится бронь.
+ * Занятые на это время столы не предлагаются.
+ * Никаких изменений в базе не выполняет.
+ */
+export async function GET(request: NextRequest) {
+  const access = await requireOwner(request);
+
+  if (!access.ok) {
+    return access.response;
+  }
+
+  const config = getConfig();
+
+  if (!config) {
+    return errorResponse("Сервис временно недоступен.", 503);
+  }
+
+  const bookingId = request.nextUrl.searchParams.get("booking_id");
+
+  if (!isUuid(bookingId)) {
+    return errorResponse("Укажите корректное бронирование.", 400);
+  }
+
+  try {
+    const bookings = await getRows<BookingRow>(
+      config.url,
+      config.key,
+      "bookings",
+      {
+        select: "id,table_id,start_at,end_at,status",
+        id: `eq.${bookingId}`,
+        limit: "1",
+      },
+    );
+
+    const booking = bookings[0];
+
+    if (!booking) {
+      return errorResponse("Бронирование не найдено.", 404);
+    }
+
+    if (
+      !["pending_payment", "confirmed"].includes(booking.status)
+    ) {
+      return errorResponse(
+        "Изменять стол можно только у активного бронирования.",
+        409,
+      );
+    }
+
+    const sourceTables = await getRows<TableRow>(
+      config.url,
+      config.key,
+      "studio_tables",
+      {
+        select: "id,name,studio_id,is_active",
+        id: `eq.${booking.table_id}`,
+        limit: "1",
+      },
+    );
+
+    const sourceTable = sourceTables[0];
+
+    if (!sourceTable) {
+      return errorResponse(
+        "Не удалось определить клуб текущего стола.",
+        404,
+      );
+    }
+
+    const tables = await getRows<TableRow>(
+      config.url,
+      config.key,
+      "studio_tables",
+      {
+        select: "id,name,studio_id,is_active",
+        studio_id: `eq.${sourceTable.studio_id}`,
+        is_active: "eq.true",
+        order: "name.asc",
+        limit: "200",
+      },
+    );
+
+    const tableIds = tables.map((table) => table.id);
+
+    if (tableIds.length === 0) {
+      return NextResponse.json(
+        {
+          booking_id: booking.id,
+          current_table_id: booking.table_id,
+          tables: [],
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const occupiedRows = await getRows<OccupiedBookingRow>(
+      config.url,
+      config.key,
+      "bookings",
+      {
+        select: "id,table_id",
+        table_id: buildInFilter(tableIds),
+        id: `neq.${booking.id}`,
+        status: "in.(pending_payment,confirmed)",
+        start_at: `lt.${booking.end_at}`,
+        end_at: `gt.${booking.start_at}`,
+        limit: "2000",
+      },
+    );
+
+    const occupiedTableIds = new Set(
+      occupiedRows.map((row) => row.table_id),
+    );
+
+    const result = tables.map((table) => ({
+      id: table.id,
+      name: table.name,
+      is_current: table.id === booking.table_id,
+      is_available:
+        table.id !== booking.table_id &&
+        !occupiedTableIds.has(table.id),
+    }));
+
+    return NextResponse.json(
+      {
+        booking_id: booking.id,
+        current_table_id: booking.table_id,
+        tables: result,
+      },
+      {
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
+  } catch (error) {
+    console.error("Change-table GET error:", error);
+
+    return errorResponse(
+      "Не удалось загрузить список столов.",
+      503,
+    );
+  }
 }
 
 /**
@@ -198,8 +408,7 @@ export async function POST(request: NextRequest) {
       {
         method: "POST",
         headers: {
-          apikey: config.key,
-          Authorization: `Bearer ${config.key}`,
+          ...apiHeaders(config.key),
           "Content-Type": "application/json",
           Accept: "application/json",
         },
@@ -239,7 +448,7 @@ export async function POST(request: NextRequest) {
         rpcError = parsed as RpcError;
       }
     } catch {
-      // Ответ будет обработан как некорректный ниже.
+      // Некорректный ответ будет обработан ниже.
     }
 
     if (!response.ok) {
@@ -249,10 +458,7 @@ export async function POST(request: NextRequest) {
         rpcError,
       );
 
-      const mapped = mapRpcError({
-        ...rpcError,
-        code: rpcError.code,
-      });
+      const mapped = mapRpcError(rpcError);
 
       return errorResponse(mapped.message, mapped.status);
     }
