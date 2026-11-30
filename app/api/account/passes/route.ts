@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import {
   getSessionTokenFromRequest,
@@ -38,7 +39,20 @@ type PassPlanRow = {
   is_active: boolean;
 };
 
-type CityRow = { id: string; name: string; timezone: string | null; is_active: boolean };
+type CityRow = {
+  id: string;
+  name: string;
+  timezone: string | null;
+  is_active: boolean;
+};
+
+type PaymentGroupRow = {
+  id: string;
+  status: string;
+  hold_expires_at: string | null;
+  provider_payment_id: string | null;
+  payment_init_started_at: string | null;
+};
 
 type PurchaseOrderResult = {
   state?: string;
@@ -68,19 +82,36 @@ function getConfig() {
   return url && key ? { url, key } : null;
 }
 
-async function selectRows<T>(table: string, params: Record<string, string>): Promise<T[]> {
+async function selectRows<T>(
+  table: string,
+  params: Record<string, string>,
+): Promise<T[]> {
   const config = getConfig();
   if (!config) throw new Error("Supabase configuration is unavailable.");
+
   const target = new URL(`${config.url}/rest/v1/${table}`);
-  for (const [key, value] of Object.entries(params)) target.searchParams.set(key, value);
+  for (const [key, value] of Object.entries(params)) {
+    target.searchParams.set(key, value);
+  }
+
   const result = await fetch(target, {
-    headers: { apikey: config.key, Authorization: `Bearer ${config.key}` },
+    headers: {
+      apikey: config.key,
+      Authorization: `Bearer ${config.key}`,
+    },
     cache: "no-store",
     signal: AbortSignal.timeout(10000),
   });
-  if (!result.ok) throw new Error(`Supabase ${table} lookup failed (${result.status}).`);
+
+  if (!result.ok) {
+    throw new Error(`Supabase ${table} lookup failed (${result.status}).`);
+  }
+
   const data: unknown = await result.json();
-  if (!Array.isArray(data)) throw new Error(`Supabase ${table} returned an invalid result.`);
+  if (!Array.isArray(data)) {
+    throw new Error(`Supabase ${table} returned an invalid result.`);
+  }
+
   return data as T[];
 }
 
@@ -90,10 +121,43 @@ async function getUserId(request: NextRequest) {
   return resolveSessionUserId(token);
 }
 
+/**
+ * Продолжение оплаты разрешается только для ещё действующего заказа:
+ * - платёж уже создан в YooKassa и его можно получить повторно;
+ * - либо инициализация началась менее 5 минут назад;
+ * - либо инициализация ещё не начиналась и срок резерва не истёк.
+ *
+ * Окончательное решение всё равно принимает begin_payment_initialization
+ * внутри /api/payments/create.
+ */
+function canResumePassPurchase(
+  group: PaymentGroupRow | undefined,
+  now: number,
+) {
+  if (!group || group.status !== "pending") return false;
+
+  if (group.provider_payment_id) return true;
+
+  if (group.payment_init_started_at) {
+    const startedAt = Date.parse(group.payment_init_started_at);
+    return (
+      Number.isFinite(startedAt) &&
+      startedAt + 5 * 60 * 1000 > now
+    );
+  }
+
+  if (!group.hold_expires_at) return false;
+
+  const holdExpiresAt = Date.parse(group.hold_expires_at);
+  return Number.isFinite(holdExpiresAt) && holdExpiresAt > now;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const userId = await getUserId(request);
-    if (!userId) return response({ error: "Войдите в личный кабинет." }, 401);
+    if (!userId) {
+      return response({ error: "Войдите в личный кабинет." }, 401);
+    }
 
     const [passes, plans, cities] = await Promise.all([
       selectRows<PassRow>("user_passes", {
@@ -116,35 +180,84 @@ export async function GET(request: NextRequest) {
     const purchaseGroupIds = passes
       .map((pass) => pass.purchase_payment_group_id)
       .filter((id): id is string => Boolean(id));
-    const lateGroups = purchaseGroupIds.length > 0
-      ? await selectRows<{ id: string }>("payment_groups", {
-          select: "id",
-          id: `in.(${purchaseGroupIds.join(",")})`,
-          failure_reason: "like.*late_pass_purchase_review_required*",
-        })
-      : [];
-    const lateReviewGroupIds = new Set(lateGroups.map((group) => group.id));
-    const cityById = new Map(cities.map((city) => [city.id, city]));
+
+    const [lateGroups, purchaseGroups] = await Promise.all([
+      purchaseGroupIds.length > 0
+        ? selectRows<{ id: string }>("payment_groups", {
+            select: "id",
+            id: `in.(${purchaseGroupIds.join(",")})`,
+            failure_reason: "like.*late_pass_purchase_review_required*",
+          })
+        : Promise.resolve([] as { id: string }[]),
+
+      purchaseGroupIds.length > 0
+        ? selectRows<PaymentGroupRow>("payment_groups", {
+            select:
+              "id,status,hold_expires_at,provider_payment_id,payment_init_started_at",
+            id: `in.(${purchaseGroupIds.join(",")})`,
+          })
+        : Promise.resolve([] as PaymentGroupRow[]),
+    ]);
+
+    const lateReviewGroupIds = new Set(
+      lateGroups.map((group) => group.id),
+    );
+    const paymentGroupById = new Map(
+      purchaseGroups.map((group) => [group.id, group]),
+    );
+    const cityById = new Map(
+      cities.map((city) => [city.id, city]),
+    );
+    const now = Date.now();
+
     return response({
-      passes: passes.map((pass) => ({
-        ...pass,
-        late_payment_review: pass.status === "cancelled" && Boolean(pass.purchase_payment_group_id && lateReviewGroupIds.has(pass.purchase_payment_group_id)),
-        city_name: cityById.get(pass.city_id)?.name ?? "Город не указан",
-      })),
+      passes: passes.map((pass) => {
+        const paymentGroup = pass.purchase_payment_group_id
+          ? paymentGroupById.get(pass.purchase_payment_group_id)
+          : undefined;
+
+        const latePaymentReview =
+          pass.status === "cancelled" &&
+          Boolean(
+            pass.purchase_payment_group_id &&
+            lateReviewGroupIds.has(pass.purchase_payment_group_id),
+          );
+
+        return {
+          ...pass,
+          late_payment_review: latePaymentReview,
+          city_name:
+            cityById.get(pass.city_id)?.name ?? "Город не указан",
+          purchase_can_resume:
+            pass.status === "pending_payment" &&
+            !latePaymentReview &&
+            canResumePassPurchase(paymentGroup, now),
+          purchase_hold_expires_at:
+            paymentGroup?.hold_expires_at ?? null,
+        };
+      }),
+
       plans: plans
         .filter((plan) => cityById.get(plan.city_id)?.is_active)
         .map((plan) => ({
           ...plan,
-          city_name: cityById.get(plan.city_id)?.name ?? "Город не указан",
-          timezone: cityById.get(plan.city_id)?.timezone ?? null,
+          city_name:
+            cityById.get(plan.city_id)?.name ?? "Город не указан",
+          timezone:
+            cityById.get(plan.city_id)?.timezone ?? null,
           validity_label: "1 календарный месяц",
         })),
     });
   } catch (error) {
     console.error("[account-passes] GET failed", {
-      errorName: error instanceof Error ? error.name : "UnknownError",
+      errorName:
+        error instanceof Error ? error.name : "UnknownError",
     });
-    return response({ error: "Не удалось загрузить абонементы." }, 503);
+
+    return response(
+      { error: "Не удалось загрузить абонементы." },
+      503,
+    );
   }
 }
 
@@ -167,14 +280,26 @@ export async function POST(request: NextRequest) {
 
   const input = body as Record<string, unknown>;
   if (!isUuid(input.plan_id) || !isUuid(input.request_key)) {
-    return response({ error: "Укажите корректный тариф абонемента." }, 400);
+    return response(
+      { error: "Укажите корректный тариф абонемента." },
+      400,
+    );
   }
 
   try {
     const userId = await getUserId(request);
-    if (!userId) return response({ error: "Войдите в личный кабинет." }, 401);
+    if (!userId) {
+      return response({ error: "Войдите в личный кабинет." }, 401);
+    }
+
     if (!isYooKassaReadyForPayments()) {
-      return response({ error: "Покупка абонемента временно недоступна: платёжный сервис не настроен." }, 503);
+      return response(
+        {
+          error:
+            "Покупка абонемента временно недоступна: платёжный сервис не настроен.",
+        },
+        503,
+      );
     }
 
     const result = await supabaseRpc<PurchaseOrderResult>(
@@ -187,13 +312,31 @@ export async function POST(request: NextRequest) {
     );
 
     if (result?.state === "expired") {
-      return response({ error: "Срок предыдущего резерва покупки истёк. Создайте новый заказ." }, 409);
+      return response(
+        {
+          error:
+            "Срок предыдущего резерва покупки истёк. Создайте новый заказ.",
+        },
+        409,
+      );
     }
+
     if (result?.state === "succeeded") {
-      return response({ success: true, state: "succeeded", pass_id: result.pass_id });
+      return response({
+        success: true,
+        state: "succeeded",
+        pass_id: result.pass_id,
+      });
     }
-    if (result?.state !== "pending" || !isUuid(result.payment_group_id)) {
-      return response({ error: "Не удалось создать заказ абонемента." }, 409);
+
+    if (
+      result?.state !== "pending" ||
+      !isUuid(result.payment_group_id)
+    ) {
+      return response(
+        { error: "Не удалось создать заказ абонемента." },
+        409,
+      );
     }
 
     return response({
@@ -206,8 +349,16 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error("[account-passes] purchase order failed", {
-      errorName: error instanceof Error ? error.name : "UnknownError",
+      errorName:
+        error instanceof Error ? error.name : "UnknownError",
     });
-    return response({ error: "Не удалось создать заказ абонемента. Повторите попытку." }, 503);
+
+    return response(
+      {
+        error:
+          "Не удалось создать заказ абонемента. Повторите попытку.",
+      },
+      503,
+    );
   }
 }
