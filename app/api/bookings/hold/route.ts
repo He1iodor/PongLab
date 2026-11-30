@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { GET as getAvailability } from "@/app/api/availability/route";
 import {
@@ -420,17 +421,62 @@ export async function POST(request: NextRequest) {
     const holdExpiresAt = new Date(Date.now() + holdMinutes * 60_000).toISOString();
 
     if (advancedOrder && isUuid(requestKey)) {
-      const created = await supabaseRpc<AdvancedOrderResult>("create_customer_booking_order", {
-        p_user_id: userId,
-        p_provider: "yookassa",
-        p_hold_expires_at: holdExpiresAt,
-        p_bookings: validated,
-        p_customer_comment: customerComment || null,
-        p_funding_method: fundingMethod,
-        p_user_pass_id: isUuid(userPassId) ? userPassId : null,
-        p_service_ids: serviceIds,
-        p_request_key: requestKey,
-      });
+      const createOrderResponse = await fetch(
+        `${config.url}/rest/v1/rpc/create_customer_booking_order`,
+        {
+          method: "POST",
+          headers: {
+            ...headers(config.key),
+            "Content-Type": "application/json",
+            Prefer: "return=representation",
+          },
+          body: JSON.stringify({
+            p_user_id: userId,
+            p_provider: "yookassa",
+            p_hold_expires_at: holdExpiresAt,
+            p_bookings: validated,
+            p_customer_comment: customerComment || null,
+            p_funding_method: fundingMethod,
+            p_user_pass_id: isUuid(userPassId) ? userPassId : null,
+            p_service_ids: serviceIds,
+            p_request_key: requestKey,
+          }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+
+      if (!createOrderResponse.ok) {
+        const rpcError = await createOrderResponse.json().catch(() => null);
+        const rpcCode = typeof rpcError?.code === "string" ? rpcError.code : "";
+        const rpcMessage = typeof rpcError?.message === "string" ? rpcError.message : "";
+        const idempotencyConflict =
+          rpcCode === "P0001" &&
+          [
+            "Booking request key was reused for a different studio",
+            "Booking request key was reused with a different funding method",
+            "Booking request key was reused with a different pass selection",
+            "Booking request key was reused with a different service selection",
+            "Booking request key was reused for a different slot selection",
+          ].includes(rpcMessage);
+
+        if (idempotencyConflict) {
+          return errorResponse(
+            "Ключ предыдущего заказа уже использован с другими параметрами. Обновите страницу и повторите выбор.",
+            409,
+          );
+        }
+
+        console.error(
+          "Advanced booking order RPC failed. HTTP status:",
+          createOrderResponse.status,
+          "PostgreSQL code:",
+          rpcCode || "unknown",
+        );
+        return errorResponse("Не удалось создать заказ бронирования. Повторите попытку позже.", 503);
+      }
+
+      const created = await createOrderResponse.json().catch(() => null) as AdvancedOrderResult | null;
       if (!created || typeof created.state !== "string") {
         return errorResponse("Не удалось создать заказ бронирования.", 503);
       }
