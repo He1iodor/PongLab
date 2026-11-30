@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -114,7 +115,7 @@ export default function MiniAppClient() {
         const result = await response.json().catch(() => ({}));
 
         if (!response.ok) {
-          if (response.status === 403) {
+          if (response.status === 403 && result.linked === false) {
             setStatus("unlinked");
             setError(
               result.error ||
