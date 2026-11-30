@@ -3,6 +3,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import BookingTransferAction from "@/components/BookingTransferAction";
+import UnpaidHoldActions from "@/components/UnpaidHoldActions";
+import PaymentRecoveryAction from "@/components/PaymentRecoveryAction";
 import {
   CalendarDays,
   Clock3,
@@ -25,8 +27,10 @@ type Booking = {
   status: string;
   effective_status: string;
   payment_status: string;
+  funding_method: "cash" | "pass";
   payment_failure_reason: string | null;
   price_rub: number;
+  created_at: string;
   payment_init_started_at: string | null;
   payment_id: string | null;
   payment_group_id: string | null;
@@ -40,6 +44,26 @@ type Booking = {
   door_controller_online: boolean;
   door_state: "open" | "closed" | "unknown" | null;
   door_last_seen_at: string | null;
+  transfer_used: boolean;
+  transfer_blocked: boolean;
+  transfer_operation_id: string | null;
+  transfer_status: string | null;
+  transfer_adjustment_payment_group_id: string | null;
+  transfer_completed_at: string | null;
+  transfer_manual_resolution_required: boolean;
+  transfer_adjustment_payment_status: string | null;
+  transfer_refund_status: string | null;
+  transfer_refund_amount_rub: number | null;
+  transfer_refund_failure_reason: string | null;
+  transfer_purchase_at: string | null;
+  transfer_deadline_at: string | null;
+  late_payment_refund_operation_id: string | null;
+  late_payment_refund_payment_group_id: string | null;
+  late_payment_refund_operation_status: string | null;
+  late_payment_refund_status: string | null;
+  late_payment_refund_amount_rub: number | null;
+  late_payment_refund_failure_reason: string | null;
+  late_payment_refund_active: boolean;
 };
 
 type CancellationState = {
@@ -84,16 +108,39 @@ function formatLastSeen(value: string | null) {
   }).format(date);
 }
 
-function statusLabel(booking: Booking) {
-  if (booking.effective_status === "expired" || booking.status === "expired") {
+function statusLabel(booking: Booking, now: number) {
+  if (
+    booking.effective_status === "expired" ||
+    booking.status === "expired"
+  ) {
     return "Резерв истёк";
   }
+
   if (booking.status === "cancelled") return "Отменена";
-  if (booking.status === "completed") return "Завершена";
-  if (booking.status === "confirmed" && booking.payment_status === "succeeded") {
-    return "Оплачена и подтверждена";
+
+  if (
+    booking.status === "completed" ||
+    (booking.status === "confirmed" &&
+      booking.payment_status === "succeeded" &&
+      Number.isFinite(Date.parse(booking.end_at)) &&
+      Date.parse(booking.end_at) <= now)
+  ) {
+    return "Сессия состоялась";
   }
-  if (booking.status === "pending_payment") return "Ожидает оплаты";
+
+  if (
+    booking.status === "confirmed" &&
+    booking.payment_status === "succeeded"
+  ) {
+    return booking.funding_method === "pass"
+      ? "Подтверждена абонементом"
+      : "Оплачена и подтверждена";
+  }
+
+  if (booking.status === "pending_payment") {
+    return "Ожидает оплаты";
+  }
+
   return booking.status;
 }
 
@@ -106,6 +153,20 @@ function isPaymentPending(booking: Booking) {
   );
 }
 
+function isActiveUnpaidHold(booking: Booking, now: number) {
+  const expiresAt = Date.parse(booking.hold_expires_at || "");
+
+  return (
+    booking.status === "pending_payment" &&
+    booking.payment_status === "pending" &&
+    !booking.payment_init_started_at &&
+    !booking.payment_id &&
+    Boolean(booking.payment_group_id) &&
+    Number.isFinite(expiresAt) &&
+    expiresAt > now
+  );
+}
+
 function canCancelBooking(booking: Booking, now: number) {
   const start = Date.parse(booking.start_at);
 
@@ -113,22 +174,142 @@ function canCancelBooking(booking: Booking, now: number) {
     booking.status === "confirmed" &&
     booking.payment_status === "succeeded" &&
     Number.isFinite(start) &&
-    start > now + 24 * 60 * 60 * 1000
+    start >= now + 24 * 60 * 60 * 1000
   );
 }
 
-function DoorAccess({ booking, now }: { booking: Booking; now: number }) {
+function TransferStatus({ booking }: { booking: Booking }) {
+  if (booking.transfer_used) {
+    return (
+      <div className="mt-3 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] p-3">
+        <div className="flex items-center gap-2 text-sm font-medium text-emerald-200">
+          <CheckCircle2 size={16} />
+          Перенос уже использован
+        </div>
+        <p className="mt-1 text-xs leading-5 text-white/55">
+          Для этого бронирования повторный перенос не предусмотрен.
+        </p>
+      </div>
+    );
+  }
+
+  if (!booking.transfer_blocked) return null;
+
+  let message =
+    "Перенос уже начат. Дождитесь завершения текущей операции.";
+
+  if (booking.transfer_manual_resolution_required) {
+    message =
+      "По переносу требуется ручная проверка. Не создавайте новую операцию. Обратитесь к администратору.";
+  } else if (booking.transfer_refund_status === "pending") {
+    message =
+      "Возврат разницы обрабатывается YooKassa. Исходная бронь остаётся активной до подтверждения.";
+  } else if (booking.transfer_refund_status === "succeeded") {
+    message =
+      "Возврат уже подтверждён. Операция требует дополнительной проверки перед повторным действием.";
+  } else if (booking.transfer_adjustment_payment_status === "pending") {
+    message =
+      "Ожидается подтверждение доплаты. Проверьте статус операции, прежде чем начинать новый перенос.";
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3">
+      <div className="flex items-center gap-2 text-sm font-medium text-amber-100">
+        <Clock3 size={16} />
+        Перенос не завершён
+      </div>
+      <p className="mt-1 text-xs leading-5 text-white/65">{message}</p>
+    </div>
+  );
+}
+
+function LatePaymentRefundStatus({ booking }: { booking: Booking }) {
+  if (!booking.late_payment_refund_status) return null;
+
+  const refunded =
+    booking.late_payment_refund_status === "succeeded" ||
+    booking.late_payment_refund_operation_status === "completed";
+
+  const needsReview =
+    booking.late_payment_refund_status === "cancelled" ||
+    booking.late_payment_refund_status === "failed" ||
+    booking.late_payment_refund_operation_status === "failed";
+
+  if (refunded) {
+    return (
+      <div className="mt-3 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] p-3">
+        <div className="flex items-center gap-2 text-sm font-medium text-emerald-200">
+          <CheckCircle2 size={16} />
+          Поздний платёж возвращён
+        </div>
+        <p className="mt-1 text-xs leading-5 text-white/60">
+          YooKassa подтвердила возврат. Резерв не восстановлен.
+          Срок зачисления средств зависит от банка.
+        </p>
+        {booking.late_payment_refund_amount_rub !== null && (
+          <p className="mt-2 text-sm font-semibold text-white/85">
+            {money(booking.late_payment_refund_amount_rub)}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3">
+      <div className="flex items-center gap-2 text-sm font-medium text-amber-100">
+        {needsReview ? <AlertTriangle size={16} /> : <Clock3 size={16} />}
+        {needsReview
+          ? "Возврат требует проверки"
+          : "Возвращаем поздний платёж"}
+      </div>
+      <p className="mt-1 text-xs leading-5 text-white/65">
+        {needsReview
+          ? "YooKassa не подтвердила завершение возврата. Бронирование не восстановлено. Обратитесь к администрации PongLab для сверки."
+          : "Оплата подтвердилась после закрытия резерва. Система оформляет полный возврат. Бронирование не восстановлено; не создавайте повторную оплату."}
+      </p>
+      {booking.late_payment_refund_amount_rub !== null && (
+        <p className="mt-2 text-sm font-semibold text-white/85">
+          {money(booking.late_payment_refund_amount_rub)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function DoorAccess({
+  booking,
+  now,
+  requestChannel,
+}: {
+  booking: Booking;
+  now: number;
+  requestChannel: "web" | "telegram";
+}) {
   const [sending, setSending] = useState(false);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  const [messageKind, setMessageKind] = useState<"info" | "success" | "error">("info");
+  const [messageKind, setMessageKind] = useState<
+    "info" | "success" | "error"
+  >("info");
 
   const start = Date.parse(booking.start_at);
   const end = Date.parse(booking.end_at);
+
   const inWindow =
-    Number.isFinite(start) && Number.isFinite(end) && start <= now && now < end;
-  const confirmed =
-    booking.status === "confirmed" && booking.payment_status === "succeeded";
+    Number.isFinite(start) &&
+    Number.isFinite(end) &&
+    start <= now &&
+    now < end;
+
+  const paid =
+    booking.payment_status === "succeeded" &&
+    (booking.status === "confirmed" || booking.status === "completed");
+
+  const active =
+    booking.status === "confirmed" &&
+    booking.payment_status === "succeeded" &&
+    inWindow;
 
   useEffect(() => {
     if (!expiresAt) return;
@@ -147,13 +328,17 @@ function DoorAccess({ booking, now }: { booking: Booking; now: number }) {
       setMessageKind("error");
       setExpiresAt(null);
     }
-  }, [expiresAt, now, booking.door_controller_online, booking.door_state]);
+  }, [
+    expiresAt,
+    now,
+    booking.door_controller_online,
+    booking.door_state,
+  ]);
 
   const openDoor = async () => {
     if (
       sending ||
-      !inWindow ||
-      !confirmed ||
+      !active ||
       !booking.door_controller_available ||
       !booking.door_controller_online
     ) {
@@ -169,26 +354,53 @@ function DoorAccess({ booking, now }: { booking: Booking; now: number }) {
         credentials: "same-origin",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ booking_id: booking.id }),
+        body: JSON.stringify({
+          booking_id: booking.id,
+          request_channel: requestChannel,
+        }),
       });
 
       const result = await response.json().catch(() => ({}));
+
       if (!response.ok) {
         throw new Error(result.error || "Не удалось отправить команду.");
       }
 
-      setExpiresAt(result.expires_at || new Date(Date.now() + 15000).toISOString());
-      setMessage("Команда поставлена в очередь. Ожидаем подтверждение от датчика двери.");
+      setExpiresAt(
+        result.expires_at || new Date(Date.now() + 15000).toISOString(),
+      );
+
+      setMessage(
+        "Команда поставлена в очередь. Ожидаем подтверждение от датчика двери.",
+      );
       setMessageKind("info");
     } catch (caught) {
-      setMessage(caught instanceof Error ? caught.message : "Ошибка отправки команды.");
+      setMessage(
+        caught instanceof Error
+          ? caught.message
+          : "Ошибка отправки команды.",
+      );
       setMessageKind("error");
     } finally {
       setSending(false);
     }
   };
 
-  if (!confirmed) return null;
+  if (
+    !paid ||
+    booking.status === "completed" ||
+    (Number.isFinite(end) && end <= now)
+  ) {
+    return null;
+  }
+
+  if (!active) {
+    return (
+      <p className="mt-4 border-t border-white/10 pt-4 text-xs leading-5 text-white/50">
+        Кнопка доступа активируется только во время оплаченного бронирования.
+      </p>
+    );
+  }
 
   return (
     <div className="mt-4 rounded-xl border border-white/10 bg-black/15 p-4">
@@ -214,20 +426,8 @@ function DoorAccess({ booking, now }: { booking: Booking; now: number }) {
       {booking.door_controller_available ? (
         <p className="mt-2 text-xs leading-5 text-white/55">
           {booking.door_controller_online
-            ? `Последний сигнал: ${formatLastSeen(booking.door_last_seen_at)}. Состояние двери: ${
-                booking.door_state === "open"
-                  ? "открыта"
-                  : booking.door_state === "closed"
-                    ? "закрыта"
-                    : "не определено"
-              }.`
-            : `Последнее известное состояние: ${
-                booking.door_state === "open"
-                  ? "открыта"
-                  : booking.door_state === "closed"
-                    ? "закрыта"
-                    : "не определено"
-              }. Последний сигнал: ${formatLastSeen(booking.door_last_seen_at)}. Это не текущее состояние двери.`}
+            ? `Последний сигнал: ${formatLastSeen(booking.door_last_seen_at)}. Состояние двери: ${booking.door_state === "open" ? "открыта" : booking.door_state === "closed" ? "закрыта" : "не определено"}.`
+            : `Последнее известное состояние: ${booking.door_state === "open" ? "открыта" : booking.door_state === "closed" ? "закрыта" : "не определено"}. Последний сигнал: ${formatLastSeen(booking.door_last_seen_at)}. Это не текущее состояние двери.`}
         </p>
       ) : (
         <p className="mt-2 text-xs leading-5 text-white/55">
@@ -235,7 +435,7 @@ function DoorAccess({ booking, now }: { booking: Booking; now: number }) {
         </p>
       )}
 
-      {inWindow && booking.door_controller_online && booking.door_state === "open" ? (
+      {booking.door_controller_online && booking.door_state === "open" ? (
         <p className="mt-3 text-sm font-medium text-emerald-300">
           Датчик сообщает, что дверь открыта.
         </p>
@@ -243,29 +443,27 @@ function DoorAccess({ booking, now }: { booking: Booking; now: number }) {
         <button
           onClick={() => void openDoor()}
           disabled={
-            !inWindow ||
             !booking.door_controller_available ||
             !booking.door_controller_online ||
             sending
           }
           className="mt-3 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#6B30CE] to-[#8F5BFF] px-4 text-sm font-semibold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {sending ? <RefreshCw size={15} className="animate-spin" /> : <DoorOpen size={16} />}
+          {sending ? (
+            <RefreshCw size={15} className="animate-spin" />
+          ) : (
+            <DoorOpen size={16} />
+          )}
           {sending ? "Отправляем..." : "Открыть дверь"}
         </button>
       )}
 
-      {!inWindow && (
-        <p className="mt-2 text-xs text-white/40">
-          Кнопка доступа активируется только во время оплаченного бронирования.
-        </p>
-      )}
-
-      {!booking.door_controller_online && booking.door_controller_available && (
-        <p className="mt-2 text-xs text-amber-100/70">
-          Команда заблокирована до восстановления связи с контроллером.
-        </p>
-      )}
+      {!booking.door_controller_online &&
+        booking.door_controller_available && (
+          <p className="mt-2 text-xs text-amber-100/70">
+            Команда заблокирована до восстановления связи с контроллером.
+          </p>
+        )}
 
       {message && (
         <p
@@ -287,15 +485,23 @@ function DoorAccess({ booking, now }: { booking: Booking; now: number }) {
 
 export default function AccountBookingsPanel({
   onCreateBooking,
+  showTransferActions = true,
+  doorRequestChannel = "web",
+  paymentReturnTo = "/account?tab=bookings",
 }: {
   onCreateBooking: () => void;
+  showTransferActions?: boolean;
+  doorRequestChannel?: "web" | "telegram";
+  paymentReturnTo?: string;
 }) {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
-  const [cancellation, setCancellation] = useState<Record<string, CancellationState>>({});
+  const [cancellation, setCancellation] = useState<
+    Record<string, CancellationState>
+  >({});
   const [cancelingId, setCancelingId] = useState<string | null>(null);
 
   const load = useCallback(async (manual = false) => {
@@ -311,21 +517,38 @@ export default function AccountBookingsPanel({
       });
 
       const result = await response.json().catch(() => ({}));
+
       if (!response.ok) {
-        throw new Error(result.error || "Не удалось загрузить бронирования.");
+        throw new Error(
+          result.error || "Не удалось загрузить бронирования.",
+        );
       }
 
       setBookings(Array.isArray(result.bookings) ? result.bookings : []);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Ошибка загрузки бронирований.");
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Ошибка загрузки бронирований.",
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
+  const refreshBookings = useCallback(() => {
+    void load(true);
+  }, [load]);
+
   useEffect(() => {
     void load();
+  }, [load]);
+
+  useEffect(() => {
+    const refresh = () => void load(true);
+    window.addEventListener("ponglab:bookings-refresh", refresh);
+    return () => window.removeEventListener("ponglab:bookings-refresh", refresh);
   }, [load]);
 
   useEffect(() => {
@@ -337,10 +560,16 @@ export default function AccountBookingsPanel({
     () =>
       [
         ...new Set(
-          bookings
-            .filter(isPaymentPending)
-            .map((b) => b.payment_group_id)
-            .filter((id): id is string => Boolean(id)),
+          bookings.flatMap((booking) => [
+            ...(isPaymentPending(booking) && booking.payment_group_id
+              ? [booking.payment_group_id]
+              : []),
+            ...(booking.late_payment_refund_active &&
+            booking.late_payment_refund_payment_group_id &&
+            booking.late_payment_refund_status === "pending"
+              ? [booking.late_payment_refund_payment_group_id]
+              : []),
+          ]),
         ),
       ].slice(0, 5),
     [bookings],
@@ -357,23 +586,35 @@ export default function AccountBookingsPanel({
           try {
             const response = await fetch(
               `/api/payments/status?payment_group_id=${encodeURIComponent(id)}`,
-              { credentials: "same-origin", cache: "no-store" },
+              {
+                credentials: "same-origin",
+                cache: "no-store",
+              },
             );
 
             if (!response.ok) return false;
 
             const result = await response.json().catch(() => ({}));
-            return result.state === "succeeded" || result.state === "cancelled";
+
+            return (
+              result.state === "succeeded" ||
+              result.state === "cancelled" ||
+              result.state === "late_refunded" ||
+              result.state === "late_refund_review"
+            );
           } catch {
             return false;
           }
         }),
       );
 
-      if (!stopped && results.some(Boolean)) await load(true);
+      if (!stopped && results.some(Boolean)) {
+        await load(true);
+      }
     };
 
     void check();
+
     const timer = window.setInterval(() => void check(), 30000);
 
     return () => {
@@ -383,38 +624,49 @@ export default function AccountBookingsPanel({
   }, [pendingIds, load]);
 
   const activeConfirmed = bookings.some(
-    (b) =>
-      b.status === "confirmed" &&
-      b.payment_status === "succeeded" &&
-      Date.parse(b.start_at) <= now &&
-      now < Date.parse(b.end_at),
+    (booking) =>
+      booking.status === "confirmed" &&
+      booking.payment_status === "succeeded" &&
+      Date.parse(booking.start_at) <= now &&
+      now < Date.parse(booking.end_at),
   );
 
   useEffect(() => {
     if (!activeConfirmed) return;
+
     const timer = window.setInterval(() => void load(true), 15000);
     return () => window.clearInterval(timer);
   }, [activeConfirmed, load]);
 
   const sorted = [...bookings].sort((a, b) => {
-    const aStart = Date.parse(a.start_at);
-    const bStart = Date.parse(b.start_at);
-    const aFuture = aStart >= now;
-    const bFuture = bStart >= now;
+    const aHold = isActiveUnpaidHold(a, now);
+    const bHold = isActiveUnpaidHold(b, now);
 
-    if (aFuture && !bFuture) return -1;
-    if (!aFuture && bFuture) return 1;
+    // Только действующие временные резервы имеют отдельный приоритет.
+    if (aHold !== bHold) return aHold ? -1 : 1;
 
-    return aFuture ? aStart - bStart : bStart - aStart;
+    // Остальные записи сортируются по времени оплаты,
+    // а при отсутствии оплаты — по времени создания.
+    const aPurchaseAt = Date.parse(a.transfer_purchase_at || a.created_at || "");
+    const bPurchaseAt = Date.parse(b.transfer_purchase_at || b.created_at || "");
+
+    const aTime = Number.isFinite(aPurchaseAt) ? aPurchaseAt : 0;
+    const bTime = Number.isFinite(bPurchaseAt) ? bPurchaseAt : 0;
+
+    return bTime - aTime;
   });
 
   const cancelBooking = async (bookingId: string) => {
     if (cancelingId) return;
 
     setCancelingId(bookingId);
+
     setCancellation((current) => ({
       ...current,
-      [bookingId]: { status: "processing", message: "Проверяем возможность возврата..." },
+      [bookingId]: {
+        status: "processing",
+        message: "Проверяем возможность возврата...",
+      },
     }));
 
     try {
@@ -450,7 +702,12 @@ export default function AccountBookingsPanel({
           ...current,
           [bookingId]: {
             status: "completed",
-            message: "Возврат подтверждён. Бронирование отменено.",
+            message:
+              typeof result.message === "string"
+                ? result.message
+                : result.funding_method === "pass"
+                  ? "Бронирование отменено. Час восстановлен на абонементе."
+                  : "Возврат подтверждён. Бронирование отменено.",
           },
         }));
 
@@ -471,6 +728,7 @@ export default function AccountBookingsPanel({
         },
       }));
     } finally {
+      window.dispatchEvent(new Event("ponglab:bookings-refresh"));
       setCancelingId(null);
     }
   };
@@ -496,13 +754,19 @@ export default function AccountBookingsPanel({
           disabled={refreshing}
           className="inline-flex h-10 items-center gap-2 rounded-xl border border-white/10 px-3 text-sm text-white/70 hover:bg-white/[0.06] disabled:opacity-50"
         >
-          <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
+          <RefreshCw
+            size={15}
+            className={refreshing ? "animate-spin" : ""}
+          />
           Обновить
         </button>
       </div>
 
       {error && (
-        <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-200">
+        <p
+          role="alert"
+          className="rounded-xl border border-red-400/20 bg-red-400/10 p-3 text-sm text-red-200"
+        >
           {error}
         </p>
       )}
@@ -510,7 +774,9 @@ export default function AccountBookingsPanel({
       {sorted.length === 0 ? (
         <div className="rounded-2xl border border-white/10 bg-white/[0.035] p-6 text-center">
           <CalendarDays size={26} className="mx-auto text-[#B99AFF]" />
-          <h3 className="mt-3 font-semibold text-white">Бронирований пока нет</h3>
+          <h3 className="mt-3 font-semibold text-white">
+            Бронирований пока нет
+          </h3>
           <p className="mt-2 text-sm text-white/50">
             Создайте первую бронь, чтобы она появилась здесь.
           </p>
@@ -525,9 +791,28 @@ export default function AccountBookingsPanel({
         <div className="space-y-3">
           {sorted.map((booking) => {
             const pending = isPaymentPending(booking);
+            const activeHold = isActiveUnpaidHold(booking, now);
             const cancellationState = cancellation[booking.id];
             const cancellable = canCancelBooking(booking, now);
-            const isCanceling = cancelingId === booking.id;
+
+            const confirmed =
+              booking.status === "confirmed" &&
+              booking.payment_status === "succeeded";
+
+            const canShowTransfer =
+              confirmed &&
+              !booking.transfer_used &&
+              !booking.transfer_blocked;
+
+            const canRecoverTransfer =
+              confirmed &&
+              !booking.transfer_used &&
+              !booking.transfer_manual_resolution_required &&
+              !booking.late_payment_refund_active &&
+              Boolean(booking.transfer_operation_id) &&
+              ((booking.transfer_status === "awaiting_payment" &&
+                Boolean(booking.transfer_adjustment_payment_group_id)) ||
+                booking.transfer_status === "processing");
 
             return (
               <article
@@ -546,8 +831,21 @@ export default function AccountBookingsPanel({
                     </p>
                   </div>
 
-                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-white/70">
-                    {statusLabel(booking)}
+                  <span
+                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${
+                      booking.status === "completed" ||
+                      (booking.status === "confirmed" &&
+                        booking.payment_status === "succeeded" &&
+                        Number.isFinite(Date.parse(booking.end_at)) &&
+                        Date.parse(booking.end_at) <= now)
+                        ? "border-sky-300/30 bg-sky-400/15 text-sky-200"
+                        : booking.status === "confirmed" &&
+                            booking.payment_status === "succeeded"
+                          ? "border-emerald-400/40 bg-emerald-500/20 text-emerald-200 shadow-[0_0_16px_rgba(16,185,129,0.12)]"
+                          : "border-white/10 bg-white/[0.04] text-white/70"
+                    }`}
+                  >
+                    {statusLabel(booking, now)}
                   </span>
                 </div>
 
@@ -556,9 +854,13 @@ export default function AccountBookingsPanel({
                     <MapPin size={15} className="mt-0.5 text-white/40" />
                     <div>
                       <p className="text-xs text-white/40">Клуб</p>
-                      <p className="mt-1 text-sm text-white/80">{booking.studio_name}</p>
+                      <p className="mt-1 text-sm text-white/80">
+                        {booking.studio_name}
+                      </p>
                       {booking.studio_address && (
-                        <p className="mt-1 text-xs text-white/45">{booking.studio_address}</p>
+                        <p className="mt-1 text-xs text-white/45">
+                          {booking.studio_address}
+                        </p>
                       )}
                     </div>
                   </div>
@@ -567,25 +869,93 @@ export default function AccountBookingsPanel({
                     <Table2 size={15} className="mt-0.5 text-white/40" />
                     <div>
                       <p className="text-xs text-white/40">Стол</p>
-                      <p className="mt-1 text-sm text-white/80">{booking.table_name}</p>
+                      <p className="mt-1 text-sm text-white/80">
+                        {booking.table_name}
+                      </p>
                     </div>
                   </div>
                 </div>
 
                 <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-4">
-                  <span className="text-sm text-white/50">Стоимость</span>
-                  <span className="font-semibold text-white">{money(booking.price_rub)}</span>
+                  <span className="text-sm text-white/50">
+                    {booking.funding_method === "pass" ? "Оплата" : "Стоимость"}
+                  </span>
+                  <span className="font-semibold text-white">
+                    {booking.funding_method === "pass" ? "1 час абонемента" : money(booking.price_rub)}
+                  </span>
                 </div>
 
-                {booking.status === "confirmed" && booking.payment_status === "succeeded" && (
-                  <BookingTransferAction bookingId={booking.id} startAt={booking.start_at} studioId={booking.studio_id} timezone={booking.timezone} sourcePrice={booking.price_rub} onComplete={() => void load(true)} />
+                {activeHold &&
+                  booking.payment_group_id &&
+                  booking.hold_expires_at && (
+                    <UnpaidHoldActions
+                      bookingId={booking.id}
+                      paymentGroupId={booking.payment_group_id}
+                      expiresAt={booking.hold_expires_at}
+                      returnTo={paymentReturnTo}
+                      onComplete={refreshBookings}
+                    />
+                  )}
+
+                {confirmed && (
+                  <>
+                    <TransferStatus booking={booking} />
+
+                    {showTransferActions &&
+                      (canShowTransfer || canRecoverTransfer) && (
+                        <BookingTransferAction
+                          bookingId={booking.id}
+                          startAt={booking.start_at}
+                          studioId={booking.studio_id}
+                          timezone={booking.timezone}
+                          sourcePrice={booking.price_rub}
+                          transferDeadlineAt={booking.transfer_deadline_at}
+                          recoveryOperationId={
+                            canRecoverTransfer
+                              ? booking.transfer_operation_id
+                              : null
+                          }
+                          recoveryStatus={
+                            canRecoverTransfer
+                              ? booking.transfer_status
+                              : null
+                          }
+                          adjustmentPaymentGroupId={
+                            canRecoverTransfer
+                              ? booking.transfer_adjustment_payment_group_id
+                              : null
+                          }
+                          refundStatus={
+                            canRecoverTransfer
+                              ? booking.transfer_refund_status
+                              : null
+                          }
+                          manualResolutionRequired={
+                            booking.transfer_manual_resolution_required
+                          }
+                          onComplete={() => void load(true)}
+                        />
+                      )}
+                  </>
                 )}
 
                 {pending && (
-                  <div className="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs leading-5 text-amber-100/80">
-                    Платёж уже инициирован. Система проверяет его каждые 30 секунд, пока этот раздел открыт. Не создавайте повторную бронь до окончательного статуса.
-                  </div>
+                  <>
+                    <div className="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs leading-5 text-amber-100/80">
+                      Система проверяет статус платежа каждые 30 секунд,
+                      пока этот раздел открыт. Не создавайте повторную бронь
+                      до окончательного статуса.
+                    </div>
+                    {booking.payment_group_id && (
+                      <PaymentRecoveryAction
+                        paymentGroupId={booking.payment_group_id}
+                        returnTo={paymentReturnTo}
+                      />
+                    )}
+                  </>
                 )}
+
+                <LatePaymentRefundStatus booking={booking} />
 
                 {cancellable && !cancellationState && (
                   <div className="mt-4 border-t border-white/10 pt-4">
@@ -602,7 +972,9 @@ export default function AccountBookingsPanel({
                       Отменить бронирование
                     </button>
                     <p className="mt-2 text-xs leading-5 text-white/40">
-                      При отмене более чем за 24 часа до начала возвращается полная стоимость.
+                      {booking.funding_method === "pass"
+                        ? "При отмене не менее чем за 24 часа час будет восстановлен на абонементе."
+                        : "При отмене не менее чем за 24 часа до начала возвращается полная стоимость."}
                     </p>
                   </div>
                 )}
@@ -610,13 +982,18 @@ export default function AccountBookingsPanel({
                 {cancellationState?.status === "confirm" && (
                   <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-4">
                     <div className="flex items-start gap-2">
-                      <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-200" />
+                      <AlertTriangle
+                        size={18}
+                        className="mt-0.5 shrink-0 text-amber-200"
+                      />
                       <div>
                         <p className="text-sm font-semibold text-white">
                           Подтвердить отмену?
                         </p>
                         <p className="mt-1 text-xs leading-5 text-white/60">
-                          Будет запрошен полный возврат стоимости бронирования на исходный способ оплаты. Бронь отменится только после подтверждения возврата YooKassa.
+                          {booking.funding_method === "pass"
+                            ? "Час будет восстановлен на абонементе. Стоимость дополнительных услуг возвращается отдельно, если до начала брони осталось не менее 24 часов."
+                            : "Будет запрошен полный возврат стоимости бронирования на исходный способ оплаты. Бронь отменится только после подтверждения возврата YooKassa."}
                         </p>
                       </div>
                     </div>
@@ -660,11 +1037,20 @@ export default function AccountBookingsPanel({
                   >
                     <div className="flex items-start gap-2">
                       {cancellationState.status === "completed" ? (
-                        <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-300" />
+                        <CheckCircle2
+                          size={17}
+                          className="mt-0.5 shrink-0 text-emerald-300"
+                        />
                       ) : cancellationState.status === "error" ? (
-                        <AlertTriangle size={17} className="mt-0.5 shrink-0 text-red-300" />
+                        <AlertTriangle
+                          size={17}
+                          className="mt-0.5 shrink-0 text-red-300"
+                        />
                       ) : (
-                        <RefreshCw size={17} className="mt-0.5 shrink-0 animate-spin text-amber-200" />
+                        <RefreshCw
+                          size={17}
+                          className="mt-0.5 shrink-0 animate-spin text-amber-200"
+                        />
                       )}
 
                       <p className="text-xs leading-5 text-white/80">
@@ -686,20 +1072,24 @@ export default function AccountBookingsPanel({
                   </div>
                 )}
 
-                {booking.status === "confirmed" &&
-                  booking.payment_status === "succeeded" &&
+                {confirmed &&
                   !cancellable &&
                   Date.parse(booking.start_at) > now &&
                   !cancellationState && (
                     <p className="mt-3 text-xs leading-5 text-white/40">
-                      Самостоятельная отмена доступна только более чем за 24 часа до начала. Для обращения по более поздней отмене свяжитесь с администратором.
+                      Самостоятельная отмена доступна только не менее
+                      чем за 24 часа до начала. Для обращения по более
+                      поздней отмене свяжитесь с администратором.
                     </p>
                   )}
 
-                {booking.status === "confirmed" &&
-                  booking.payment_status === "succeeded" && (
-                    <DoorAccess booking={booking} now={now} />
-                  )}
+                {confirmed && (
+                  <DoorAccess
+                    booking={booking}
+                    now={now}
+                    requestChannel={doorRequestChannel}
+                  />
+                )}
               </article>
             );
           })}

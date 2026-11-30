@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import {
   createYooKassaPayment,
@@ -12,6 +13,7 @@ import {
   type YooKassaPayment,
   YooKassaApiError,
 } from "@/lib/yookassa";
+import { sanitizePaymentReturnTo } from "@/lib/payment-return";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -124,10 +126,16 @@ export async function POST(request: NextRequest) {
     return errorResponse("Некорректный запрос.", 400);
   }
 
-  const paymentGroupId = (body as Record<string, unknown>).payment_group_id;
+  const requestBody = body as Record<string, unknown>;
+
+  const paymentGroupId = requestBody.payment_group_id;
   if (!isUuid(paymentGroupId)) {
     return errorResponse("Некорректный идентификатор бронирования.", 400);
   }
+
+  // Адрес возврата всегда проверяется на сервере.
+  // Произвольные внешние URL и неизвестные параметры отклоняются.
+  const returnTo = sanitizePaymentReturnTo(requestBody.return_to);
 
   try {
     const begin = await supabaseRpc<BeginPaymentResult>(
@@ -199,6 +207,7 @@ export async function POST(request: NextRequest) {
         amountRub: begin.amount_rub,
         paymentGroupId,
         userId,
+        returnTo,
       });
     } catch (error) {
       // A definitive 4xx means YooKassa rejected the request. A 429 can be

@@ -1,6 +1,8 @@
+
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import Counter from "@/components/Counter";
 import FloatingParticles from "@/components/FloatingParticles";
 import HowItWorksModal from "@/components/HowItWorksModal";
@@ -75,8 +77,12 @@ export default function Hero() {
 
               <div className="mt-8 flex flex-wrap gap-4">
 
-                <button
+                <Link
+                  href="/booking"
                   className="
+                    inline-flex
+                    items-center
+                    justify-center
                     rounded-2xl
                     px-8
                     py-4
@@ -87,7 +93,7 @@ export default function Hero() {
                   "
                 >
                   Записаться
-                </button>
+                </Link>
 
                 <button
                   onClick={() => setHowItWorksOpen(true)}

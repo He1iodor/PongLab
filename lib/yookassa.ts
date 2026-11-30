@@ -1,5 +1,7 @@
+
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
+import { sanitizePaymentReturnTo } from "@/lib/payment-return";
 
 const YOOKASSA_API_URL = "https://api.yookassa.ru/v3";
 
@@ -273,6 +275,7 @@ export async function createYooKassaPayment(args: {
   amountRub: number;
   paymentGroupId: string;
   userId: string;
+  returnTo?: string;
 }): Promise<YooKassaPayment> {
   if (
     !isUuid(args.idempotencyKey) ||
@@ -298,6 +301,10 @@ export async function createYooKassaPayment(args: {
     "payment_group_id",
     args.paymentGroupId,
   );
+
+  const safeReturnTo = sanitizePaymentReturnTo(args.returnTo);
+
+  returnUrl.searchParams.set("return_to", safeReturnTo);
 
   // Защита Vercel обходится только для Preview.
   // Секрет читается сервером из системной переменной Vercel
