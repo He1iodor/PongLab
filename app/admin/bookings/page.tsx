@@ -1,6 +1,5 @@
 
 "use client";
-
 import {
   useCallback,
   useEffect,
@@ -8,7 +7,7 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
-
+import OwnerBookingTransfer from "./OwnerBookingTransfer";
 type Club = {
   id: string;
   name: string;
@@ -983,7 +982,11 @@ export default function AdminBookingsPage() {
                     )}
                   </div>
                 )}
-
+                <OwnerBookingTransfer
+                  bookingId={booking.id}
+                  effectiveStatus={booking.effective_status}
+                  onComplete={() => void loadBookings()}
+                />
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
                   <p className="text-xs text-white/35">
                     ID: {booking.id}
