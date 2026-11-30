@@ -55,6 +55,7 @@ DECLARE
     v_local_end timestamp without time zone;
     v_local_date date;
     v_weekday integer;
+    v_ambiguous_count integer := 0;
 
     v_target_table_id uuid;
     v_target_table_name text;
@@ -313,6 +314,36 @@ BEGIN
        IS DISTINCT FROM p_target_start_local
     THEN
         RAISE EXCEPTION 'Target local time does not exist in the studio timezone';
+    END IF;
+
+    -- Reject ambiguous local start times during a backward timezone transition.
+    SELECT count(*)::integer
+    INTO v_ambiguous_count
+    FROM generate_series(
+        v_target_start_at - interval '26 hours',
+        v_target_start_at + interval '26 hours',
+        interval '1 minute'
+    ) AS candidates(candidate_at)
+    WHERE candidates.candidate_at AT TIME ZONE v_timezone
+          = p_target_start_local;
+
+    IF v_ambiguous_count > 1 THEN
+        RAISE EXCEPTION 'Target local start time is ambiguous in the studio timezone';
+    END IF;
+
+    -- Reject ambiguous local end times as well.
+    SELECT count(*)::integer
+    INTO v_ambiguous_count
+    FROM generate_series(
+        v_target_end_at - interval '26 hours',
+        v_target_end_at + interval '26 hours',
+        interval '1 minute'
+    ) AS candidates(candidate_at)
+    WHERE candidates.candidate_at AT TIME ZONE v_timezone
+          = v_local_end;
+
+    IF v_ambiguous_count > 1 THEN
+        RAISE EXCEPTION 'Target local end time is ambiguous in the studio timezone';
     END IF;
 
     IF v_local_end::date <> v_local_date
