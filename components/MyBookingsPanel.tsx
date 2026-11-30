@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -521,9 +520,7 @@ function DoorAccess({
       )}
     </div>
   );
-}
-
-export default function MyBookingsPanel({
+}export default function MyBookingsPanel({
   onCreateBooking,
 }: MyBookingsPanelProps) {
   const [bookings, setBookings] = useState<AccountBooking[]>([]);
@@ -722,6 +719,7 @@ export default function MyBookingsPanel({
 
     return aUpcoming ? aStart - bStart : bStart - aStart;
   });
+
   const canCancelBooking = (booking: AccountBooking) => {
     const start = Date.parse(booking.start_at);
     return booking.status === "confirmed" && booking.payment_status === "succeeded" && Number.isFinite(start) && start > now + 24 * 60 * 60 * 1000;
@@ -729,36 +727,70 @@ export default function MyBookingsPanel({
 
   const cancelBooking = async (bookingId: string) => {
     if (cancelingId) return;
+
     setCancelingId(bookingId);
-    setCancellationUi((current) => ({ ...current, [bookingId]: { status: "processing", message: "Проверяем возможность возврата..." } }));
+    setCancellationUi((current) => ({
+      ...current,
+      [bookingId]: {
+        status: "processing",
+        message: "Проверяем возможность возврата...",
+      },
+    }));
+
     try {
       const response = await fetch("/api/account/bookings/cancel", {
-        method: "POST", credentials: "same-origin", cache: "no-store",
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ booking_id: bookingId }),
       });
+
       const result = await response.json().catch(() => ({}));
+
       if (response.status === 202 || result.state === "processing") {
-        setCancellationUi((current) => ({ ...current, [bookingId]: {
-          status: "processing",
-          message: result.message || "Возврат обрабатывается. Бронирование пока остаётся активным. Нажмите «Проверить возврат» позже.",
-        }}));
+        setCancellationUi((current) => ({
+          ...current,
+          [bookingId]: {
+            status: "processing",
+            message: result.message || "Возврат обрабатывается. Бронирование пока остаётся активным. Нажмите «Проверить возврат» позже.",
+          },
+        }));
         return;
       }
-      if (!response.ok) throw new Error(result.error || "Не удалось выполнить отмену.");
+
+      if (!response.ok) {
+        throw new Error(result.error || "Не удалось выполнить отмену.");
+      }
+
       if (result.state === "completed") {
-        setCancellationUi((current) => ({ ...current, [bookingId]: { status: "completed", message: "Возврат подтверждён. Бронирование отменено." } }));
+        setCancellationUi((current) => ({
+          ...current,
+          [bookingId]: {
+            status: "completed",
+            message: "Возврат подтверждён. Бронирование отменено.",
+          },
+        }));
+
         await loadBookings(true);
         return;
       }
+
       throw new Error("Сервер не подтвердил завершение возврата.");
     } catch (caught) {
-      setCancellationUi((current) => ({ ...current, [bookingId]: {
-        status: "error", message: caught instanceof Error ? caught.message : "Ошибка проверки возврата. Попробуйте позже.",
-      }}));
-    } finally { setCancelingId(null); }
+      setCancellationUi((current) => ({
+        ...current,
+        [bookingId]: {
+          status: "error",
+          message: caught instanceof Error
+            ? caught.message
+            : "Ошибка проверки возврата. Попробуйте позже.",
+        },
+      }));
+    } finally {
+      setCancelingId(null);
+    }
   };
-
 
   return (
     <section className="w-full min-w-0 space-y-5">
@@ -839,21 +871,42 @@ export default function MyBookingsPanel({
             const status = getStatus(booking, now);
             const paymentInProgress = isPaymentInProgress(booking);
             const confirmed = booking.status === "confirmed" && booking.payment_status === "succeeded";
-          const endMs = Date.parse(booking.end_at);
-const canShowExtensionOffer =
-  confirmed &&
-  Number.isFinite(endMs) &&
-  endMs > now &&
-  endMs <= now + 16 * 60 * 1000;
+
+            const endMs = Date.parse(booking.end_at);
+            const canShowExtensionOffer =
+              confirmed &&
+              Number.isFinite(endMs) &&
+              endMs > now &&
+              endMs <= now + 16 * 60 * 1000;
+
             const startMs = Date.parse(booking.start_at);
             const hoursUntilStart = (startMs - now) / (60 * 60 * 1000);
-            const deadlineMs = booking.transfer_deadline_at ? Date.parse(booking.transfer_deadline_at) : Number.NaN;
-            const canStartTransfer = confirmed && !booking.transfer_used && !booking.transfer_blocked &&
-              !booking.late_payment_refund_active && Number.isFinite(startMs) && hoursUntilStart >= 2 && hoursUntilStart <= 24 &&
-              Number.isFinite(deadlineMs) && deadlineMs > now;
-            const canRecoverTransfer = confirmed && !booking.transfer_used && !booking.transfer_manual_resolution_required &&
-              !booking.late_payment_refund_active && Boolean(booking.transfer_operation_id) &&
-              ((booking.transfer_status === "awaiting_payment" && Boolean(booking.transfer_adjustment_payment_group_id)) || booking.transfer_status === "processing");
+            const deadlineMs = booking.transfer_deadline_at
+              ? Date.parse(booking.transfer_deadline_at)
+              : Number.NaN;
+
+            const canStartTransfer =
+              confirmed &&
+              !booking.transfer_used &&
+              !booking.transfer_blocked &&
+              !booking.late_payment_refund_active &&
+              Number.isFinite(startMs) &&
+              hoursUntilStart >= 2 &&
+              hoursUntilStart <= 24 &&
+              Number.isFinite(deadlineMs) &&
+              deadlineMs > now;
+
+            const canRecoverTransfer =
+              confirmed &&
+              !booking.transfer_used &&
+              !booking.transfer_manual_resolution_required &&
+              !booking.late_payment_refund_active &&
+              Boolean(booking.transfer_operation_id) &&
+              (
+                (booking.transfer_status === "awaiting_payment" && Boolean(booking.transfer_adjustment_payment_group_id)) ||
+                booking.transfer_status === "processing"
+              );
+
             const cancellationState = cancellationUi[booking.id];
             const cancellable = canCancelBooking(booking);
 
@@ -915,9 +968,7 @@ const canShowExtensionOffer =
                   >
                     {status.label}
                   </span>
-                </div>
-
-                <div className="mt-4 grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-2">
+                </div>                <div className="mt-4 grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-2">
                   <div className="flex items-start gap-2">
                     <MapPin
                       size={16}
@@ -981,19 +1032,30 @@ const canShowExtensionOffer =
                     onComplete={() => void loadBookings(true)}
                   />
                 )}
+
                 {canShowExtensionOffer && (
                   <BookingExtensionOffer
                     bookingId={booking.id}
                     onComplete={() => void loadBookings(true)}
                   />
                 )}
+
                 {cancellable && !cancellationState && (
                   <div className="mt-4 border-t border-white/10 pt-4">
-                    <button type="button" onClick={() => setCancellationUi((current) => ({ ...current, [booking.id]: { status: "confirm" } }))}
-                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-red-400/25 px-4 text-sm text-red-200 transition hover:bg-red-400/10">
+                    <button
+                      type="button"
+                      onClick={() => setCancellationUi((current) => ({
+                        ...current,
+                        [booking.id]: { status: "confirm" },
+                      }))}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-red-400/25 px-4 text-sm text-red-200 transition hover:bg-red-400/10"
+                    >
                       <X size={15} /> Отменить бронирование
                     </button>
-                    <p className="mt-2 text-xs leading-5 text-white/40">При отмене более чем за 24 часа до начала возвращается полная стоимость.</p>
+
+                    <p className="mt-2 text-xs leading-5 text-white/40">
+                      При отмене более чем за 24 часа до начала возвращается полная стоимость.
+                    </p>
                   </div>
                 )}
 
@@ -1001,26 +1063,80 @@ const canShowExtensionOffer =
                   <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-4">
                     <div className="flex items-start gap-2">
                       <AlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-200" />
+
                       <div>
-                        <p className="text-sm font-semibold text-white">Подтвердить отмену?</p>
-                        <p className="mt-1 text-xs leading-5 text-white/60">Будет запрошен полный возврат стоимости бронирования. Бронь отменится только после подтверждения возврата YooKassa.</p>
+                        <p className="text-sm font-semibold text-white">
+                          Подтвердить отмену?
+                        </p>
+
+                        <p className="mt-1 text-xs leading-5 text-white/60">
+                          Будет запрошен полный возврат стоимости бронирования. Бронь отменится только после подтверждения возврата YooKassa.
+                        </p>
                       </div>
                     </div>
+
                     <div className="mt-4 flex flex-wrap gap-2">
-                      <button type="button" onClick={() => void cancelBooking(booking.id)} disabled={Boolean(cancelingId)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-red-500/90 px-4 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-50">Подтвердить отмену</button>
-                      <button type="button" onClick={() => setCancellationUi((current) => { const next = { ...current }; delete next[booking.id]; return next; })} className="h-10 rounded-xl border border-white/10 px-4 text-sm text-white/70 hover:bg-white/[0.06]">Не отменять</button>
+                      <button
+                        type="button"
+                        onClick={() => void cancelBooking(booking.id)}
+                        disabled={Boolean(cancelingId)}
+                        className="inline-flex h-10 items-center gap-2 rounded-xl bg-red-500/90 px-4 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-50"
+                      >
+                        Подтвердить отмену
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setCancellationUi((current) => {
+                          const next = { ...current };
+                          delete next[booking.id];
+                          return next;
+                        })}
+                        className="h-10 rounded-xl border border-white/10 px-4 text-sm text-white/70 hover:bg-white/[0.06]"
+                      >
+                        Не отменять
+                      </button>
                     </div>
                   </div>
                 )}
 
-                {(cancellationState?.status === "processing" || cancellationState?.status === "error" || cancellationState?.status === "completed") && (
-                  <div className={"mt-4 rounded-xl border p-3 " + (cancellationState.status === "completed" ? "border-emerald-400/20 bg-emerald-400/[0.06]" : cancellationState.status === "error" ? "border-red-400/20 bg-red-400/[0.06]" : "border-amber-300/20 bg-amber-300/[0.06]")}>
+                {(cancellationState?.status === "processing" ||
+                  cancellationState?.status === "error" ||
+                  cancellationState?.status === "completed") && (
+                  <div
+                    className={
+                      "mt-4 rounded-xl border p-3 " +
+                      (
+                        cancellationState.status === "completed"
+                          ? "border-emerald-400/20 bg-emerald-400/[0.06]"
+                          : cancellationState.status === "error"
+                            ? "border-red-400/20 bg-red-400/[0.06]"
+                            : "border-amber-300/20 bg-amber-300/[0.06]"
+                      )
+                    }
+                  >
                     <div className="flex items-start gap-2">
-                      {cancellationState.status === "completed" ? <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-300" /> : cancellationState.status === "error" ? <AlertTriangle size={17} className="mt-0.5 shrink-0 text-red-300" /> : <RefreshCw size={17} className="mt-0.5 shrink-0 animate-spin text-amber-200" />}
-                      <p className="text-xs leading-5 text-white/80">{cancellationState.message}</p>
+                      {cancellationState.status === "completed" ? (
+                        <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-300" />
+                      ) : cancellationState.status === "error" ? (
+                        <AlertTriangle size={17} className="mt-0.5 shrink-0 text-red-300" />
+                      ) : (
+                        <RefreshCw size={17} className="mt-0.5 shrink-0 animate-spin text-amber-200" />
+                      )}
+
+                      <p className="text-xs leading-5 text-white/80">
+                        {cancellationState.message}
+                      </p>
                     </div>
-                    {(cancellationState.status === "processing" || cancellationState.status === "error") && (
-                      <button type="button" onClick={() => void cancelBooking(booking.id)} disabled={Boolean(cancelingId)} className="mt-3 inline-flex h-9 items-center gap-2 rounded-lg border border-white/15 px-3 text-xs text-white/80 hover:bg-white/[0.06] disabled:opacity-50">
+
+                    {(cancellationState.status === "processing" ||
+                      cancellationState.status === "error") && (
+                      <button
+                        type="button"
+                        onClick={() => void cancelBooking(booking.id)}
+                        disabled={Boolean(cancelingId)}
+                        className="mt-3 inline-flex h-9 items-center gap-2 rounded-lg border border-white/15 px-3 text-xs text-white/80 hover:bg-white/[0.06] disabled:opacity-50"
+                      >
                         <RotateCcw size={13} /> Проверить возврат
                       </button>
                     )}
@@ -1049,9 +1165,7 @@ const canShowExtensionOffer =
                       </button>
                     )}
                   </div>
-                )}
-
-                {isPaymentCancelled && (
+                )}                {isPaymentCancelled && (
                   <div className="mt-3 rounded-xl border border-red-300/20 bg-red-300/[0.06] p-3">
                     <p className="text-sm font-semibold text-red-100">
                       Предыдущая оплата окончательно отменена.
