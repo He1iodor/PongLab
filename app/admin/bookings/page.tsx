@@ -45,6 +45,13 @@ type Booking = {
   updated_at: string;
 };
 
+type TableOption = {
+  id: string;
+  name: string;
+  is_current: boolean;
+  is_available: boolean;
+};
+
 type StatusFilter =
   | "all"
   | "pending_payment"
@@ -204,6 +211,21 @@ export default function AdminBookingsPage() {
   const [cancellingId, setCancellingId] =
     useState<string | null>(null);
 
+  const [tableChangeBookingId, setTableChangeBookingId] =
+    useState<string | null>(null);
+
+  const [tableOptions, setTableOptions] =
+    useState<TableOption[]>([]);
+
+  const [selectedTableId, setSelectedTableId] =
+    useState("");
+
+  const [loadingTableOptionsId, setLoadingTableOptionsId] =
+    useState<string | null>(null);
+
+  const [changingTableId, setChangingTableId] =
+    useState<string | null>(null);
+
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
@@ -348,6 +370,151 @@ export default function AdminBookingsPage() {
       );
     } finally {
       setCancellingId(null);
+    }
+  }
+
+  async function openTableChange(booking: Booking) {
+    if (
+      !["pending_payment", "confirmed"].includes(
+        booking.effective_status,
+      )
+    ) {
+      return;
+    }
+
+    if (tableChangeBookingId === booking.id) {
+      setTableChangeBookingId(null);
+      setTableOptions([]);
+      setSelectedTableId("");
+      return;
+    }
+
+    setTableChangeBookingId(booking.id);
+    setTableOptions([]);
+    setSelectedTableId("");
+    setError("");
+    setMessage("");
+    setLoadingTableOptionsId(booking.id);
+
+    try {
+      const query = new URLSearchParams({
+        booking_id: booking.id,
+      });
+
+      const response = await fetch(
+        `/api/admin/bookings/change-table?${query.toString()}`,
+        {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+        },
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Не удалось загрузить доступные столы.",
+        );
+      }
+
+      const options: TableOption[] = Array.isArray(data.tables)
+        ? data.tables
+        : [];
+
+      setTableOptions(options);
+    } catch (loadError) {
+      setError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Ошибка загрузки столов.",
+      );
+      setTableChangeBookingId(null);
+    } finally {
+      setLoadingTableOptionsId(null);
+    }
+  }
+
+  async function changeBookingTable(booking: Booking) {
+    if (
+      !selectedTableId ||
+      changingTableId ||
+      !["pending_payment", "confirmed"].includes(
+        booking.effective_status,
+      )
+    ) {
+      return;
+    }
+
+    const selectedTable = tableOptions.find(
+      (table) =>
+        table.id === selectedTableId && table.is_available,
+    );
+
+    if (!selectedTable) {
+      setError("Выбранный стол больше не доступен.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Изменить стол бронирования на «${selectedTable.name}»?\n\nДата, время и стоимость бронирования останутся прежними.`,
+    );
+
+    if (!confirmed) return;
+
+    setChangingTableId(booking.id);
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch(
+        "/api/admin/bookings/change-table",
+        {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            booking_id: booking.id,
+            target_table_id: selectedTable.id,
+            idempotency_key: crypto.randomUUID(),
+          }),
+        },
+      );
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Не удалось изменить стол бронирования.",
+        );
+      }
+
+      if (data.success !== true) {
+        throw new Error(
+          "Сервер не подтвердил изменение стола.",
+        );
+      }
+
+      setMessage(
+        `Стол бронирования изменён на «${selectedTable.name}». Дата, время и стоимость сохранены.`,
+      );
+
+      setTableChangeBookingId(null);
+      setTableOptions([]);
+      setSelectedTableId("");
+
+      await loadBookings();
+    } catch (changeError) {
+      setError(
+        changeError instanceof Error
+          ? changeError.message
+          : "Ошибка смены стола.",
+      );
+    } finally {
+      setChangingTableId(null);
     }
   }
 
@@ -704,6 +871,118 @@ export default function AdminBookingsPage() {
                       . Это не подтверждённая оплата.
                     </p>
                   )}
+
+                {["pending_payment", "confirmed"].includes(
+                  booking.effective_status,
+                ) && (
+                  <div className="mt-4 border-t border-white/10 pt-4">
+                    <button
+                      type="button"
+                      onClick={() => void openTableChange(booking)}
+                      disabled={
+                        loadingTableOptionsId === booking.id ||
+                        changingTableId === booking.id
+                      }
+                      className="rounded-xl border border-violet-300/25 px-4 py-2.5 text-sm font-medium text-violet-200 transition hover:bg-violet-300/10 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {loadingTableOptionsId === booking.id
+                        ? "Загружаем столы…"
+                        : tableChangeBookingId === booking.id
+                          ? "Закрыть выбор стола"
+                          : "Изменить стол"}
+                    </button>
+
+                    {tableChangeBookingId === booking.id && (
+                      <div className="mt-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.04] p-4">
+                        <p className="text-sm font-semibold">
+                          Выбор нового стола
+                        </p>
+
+                        <p className="mt-1 text-xs leading-5 text-white/50">
+                          Доступны только свободные столы этого же
+                          клуба на время выбранного бронирования.
+                          Дата, время и стоимость не изменятся.
+                        </p>
+
+                        {loadingTableOptionsId === booking.id ? (
+                          <p className="mt-4 text-sm text-white/55">
+                            Загружаем список столов…
+                          </p>
+                        ) : (
+                          <>
+                            <label className="mt-4 block text-sm">
+                              Новый стол
+                              <select
+                                value={selectedTableId}
+                                onChange={(event) =>
+                                  setSelectedTableId(event.target.value)
+                                }
+                                className={inputClass}
+                                disabled={changingTableId === booking.id}
+                              >
+                                <option value="">
+                                  Выберите свободный стол
+                                </option>
+
+                                {tableOptions
+                                  .filter(
+                                    (table) => table.is_available,
+                                  )
+                                  .map((table) => (
+                                    <option
+                                      key={table.id}
+                                      value={table.id}
+                                    >
+                                      {table.name}
+                                    </option>
+                                  ))}
+                              </select>
+                            </label>
+
+                            {tableOptions.filter(
+                              (table) => table.is_available,
+                            ).length === 0 && (
+                              <p className="mt-3 text-sm text-amber-200/80">
+                                Свободных столов на это время нет.
+                              </p>
+                            )}
+
+                            <div className="mt-4 flex flex-wrap gap-3">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void changeBookingTable(booking)
+                                }
+                                disabled={
+                                  !selectedTableId ||
+                                  changingTableId === booking.id
+                                }
+                                className="rounded-xl bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                {changingTableId === booking.id
+                                  ? "Изменяем стол…"
+                                  : "Подтвердить смену стола"}
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTableChangeBookingId(null);
+                                  setTableOptions([]);
+                                  setSelectedTableId("");
+                                }}
+                                disabled={changingTableId === booking.id}
+                                className="rounded-xl border border-white/15 px-4 py-2.5 text-sm text-white/70 transition hover:bg-white/5 disabled:opacity-50"
+                              >
+                                Отмена
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
                   <p className="text-xs text-white/35">
