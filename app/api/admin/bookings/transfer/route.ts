@@ -192,7 +192,9 @@ function mapRpcError(error: RpcError): {
     };
   }
 
-  if (
+    if (
+    message.includes("invalid owner transfer parameters") ||
+    message.includes("target start must be aligned to a whole minute") ||
     message.includes("target table must be active") ||
     message.includes("target slot is outside") ||
     message.includes("target start does not match") ||
@@ -200,8 +202,19 @@ function mapRpcError(error: RpcError): {
     message.includes("no unique active 60-minute tariff") ||
     message.includes("local time does not exist") ||
     message.includes("crosses a local date") ||
+    message.includes("daylight-saving boundary") ||
     message.includes("must be in the future") ||
-    message.includes("source and target booking are identical")
+    message.includes("source and target booking are identical") ||
+    message.includes("target studio is closed") ||
+    message.includes("schedule is ambiguous") ||
+    message.includes("studio timezone is invalid")
+  ) {
+    return {
+      message:
+        "Выбранные дата, время или стол не подходят. Проверьте расписание клуба, доступность услуг и корректность времени.",
+      status: 400,
+    };
+  } message.includes("source and target booking are identical")
   ) {
     return {
       message:
