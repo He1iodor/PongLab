@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionTokenFromRequest, resolveSessionUserId } from "@/lib/yookassa";
 
@@ -36,47 +37,6 @@ async function selectRows<T extends Row>(
   const data: unknown = await result.json();
   if (!Array.isArray(data)) throw new Error(`${table} returned an invalid result.`);
   return data as T[];
-}
-
-function localDateToUtcMidnight(dateValue: string, timezone: string): string | null {
-  const match = dateValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const targetUtc = Date.UTC(year, month - 1, day);
-  let guess = targetUtc;
-
-  try {
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: timezone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      }).formatToParts(new Date(guess));
-      const get = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
-      const localAsUtc = Date.UTC(
-        get("year"), get("month") - 1, get("day"),
-        get("hour"), get("minute"), get("second"),
-      );
-      const delta = targetUtc - localAsUtc;
-      guess += delta;
-      if (delta === 0) break;
-    }
-    return new Date(guess).toISOString();
-  } catch {
-    return null;
-  }
-}
-
-function addCalendarDays(dateValue: string, days: number) {
-  const [year, month, day] = dateValue.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
 export async function GET(request: NextRequest) {
@@ -148,6 +108,7 @@ export async function GET(request: NextRequest) {
     const passAllocationByBooking = new Map(passAllocations.map((row) => [String(row.booking_id), row]));
     const groupById = new Map(serviceGroups.map((row) => [String(row.id), row]));
     const servicesByBooking = new Map<string, Row[]>();
+
     for (const allocation of serviceAllocations) {
       const bookingId = String(allocation.booking_id);
       const group = groupById.get(String(allocation.service_group_id));
@@ -180,12 +141,14 @@ export async function GET(request: NextRequest) {
     }
 
     const extras: Record<string, Row> = {};
+
     for (const booking of bookings) {
       const bookingId = String(booking.id);
       const passAllocation = passAllocationByBooking.get(bookingId);
       const pass = passAllocation ? passById.get(String(passAllocation.user_pass_id)) : null;
       const operation = operationByBooking.get(bookingId);
       const refunds = operation ? refundByOperation.get(String(operation.id)) ?? [] : [];
+
       const serviceRefundState = operation
         ? operation.status === "completed"
           ? "completed"
@@ -196,18 +159,12 @@ export async function GET(request: NextRequest) {
               : "processing"
         : null;
 
-      let passTransferDeadlineAt: string | null = null;
-      if (pass?.purchase_local_date && pass.timezone_snapshot) {
-        const exclusiveDate = addCalendarDays(String(pass.purchase_local_date), 30);
-        const thirtyDayDeadline = localDateToUtcMidnight(exclusiveDate, String(pass.timezone_snapshot));
-        const expiryAt = typeof pass.expires_at === "string" ? pass.expires_at : null;
-        const deadlineCandidates = [thirtyDayDeadline, expiryAt]
-          .filter((value): value is string => Boolean(value))
-          .map((value) => ({ value, time: Date.parse(value) }))
-          .filter((item) => Number.isFinite(item.time))
-          .sort((a, b) => a.time - b.time);
-        passTransferDeadlineAt = deadlineCandidates[0]?.value ?? null;
-      }
+      // Для переноса по абонементу доступность целевого слота
+      // ограничивается фактическим моментом истечения абонемента.
+      // expires_at уже учитывает последний действующий календарный день
+      // и часовой пояс, сохранённый при покупке.
+      const passTransferDeadlineAt =
+        typeof pass?.expires_at === "string" ? pass.expires_at : null;
 
       extras[bookingId] = {
         funding_method: booking.funding_method ?? "cash",
