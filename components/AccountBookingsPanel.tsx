@@ -1,8 +1,10 @@
+
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import BookingTransferAction from "@/components/BookingTransferAction";
 import UnpaidHoldActions from "@/components/UnpaidHoldActions";
+import PaymentRecoveryAction from "@/components/PaymentRecoveryAction";
 import {
   CalendarDays,
   Clock3,
@@ -922,11 +924,19 @@ export default function AccountBookingsPanel({
                 )}
 
                 {pending && (
-                  <div className="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs leading-5 text-amber-100/80">
-                    Платёж уже инициирован. Система проверяет его каждые
-                    30 секунд, пока этот раздел открыт. Не создавайте
-                    повторную бронь до окончательного статуса.
-                  </div>
+                  <>
+                    <div className="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs leading-5 text-amber-100/80">
+                      Система проверяет статус платежа каждые 30 секунд,
+                      пока этот раздел открыт. Не создавайте повторную бронь
+                      до окончательного статуса.
+                    </div>
+                    {booking.payment_group_id && (
+                      <PaymentRecoveryAction
+                        paymentGroupId={booking.payment_group_id}
+                        returnTo={paymentReturnTo}
+                      />
+                    )}
+                  </>
                 )}
 
                 <LatePaymentRefundStatus booking={booking} />
