@@ -27,6 +27,9 @@ type Pass = {
   purchased_at: string | null;
   purchase_local_date: string | null;
   timezone_snapshot: string | null;
+  purchase_payment_group_id?: string | null;
+  purchase_can_resume?: boolean;
+  purchase_hold_expires_at?: string | null;
   late_payment_review?: boolean;
 };
 
@@ -78,12 +81,21 @@ function statusText(pass: Pass) {
   return pass.status;
 }
 
+function getPaymentReturnTo() {
+  return window.location.pathname.startsWith("/maxapp")
+    ? "/maxapp?tab=passes"
+    : window.location.pathname.startsWith("/miniapp")
+      ? "/miniapp?tab=passes"
+      : "/account?tab=passes";
+}
+
 export default function AccountPassesPanel() {
   const [data, setData] = useState<ApiData>({ passes: [], plans: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [buyingPlanId, setBuyingPlanId] = useState<string | null>(null);
+  const [resumingPassId, setResumingPassId] = useState<string | null>(null);
   const [requestKeys, setRequestKeys] = useState<PurchaseKeyMap>({});
 
   const load = useCallback(async () => {
@@ -126,13 +138,86 @@ export default function AccountPassesPanel() {
     return [...grouped.entries()];
   }, [data.plans]);
 
+  const openPayment = async (paymentGroupId: string) => {
+    const paymentReturnTo = getPaymentReturnTo();
+
+    const paymentResponse = await fetch("/api/payments/create", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        payment_group_id: paymentGroupId,
+        return_to: paymentReturnTo,
+      }),
+    });
+    const payment = await paymentResponse.json().catch(() => ({}));
+
+    if (!paymentResponse.ok) {
+      throw new Error(payment.error || "Не удалось начать оплату абонемента.");
+    }
+
+    if (payment.state === "succeeded") {
+      window.location.assign(paymentReturnTo);
+      return;
+    }
+
+    if (payment.state !== "pending" || typeof payment.confirmation_url !== "string") {
+      throw new Error("Платёжный сервис не вернул ссылку для оплаты.");
+    }
+
+    const paymentUrl = new URL(payment.confirmation_url);
+    if (paymentUrl.protocol !== "https:") {
+      throw new Error("Получена небезопасная ссылка оплаты.");
+    }
+
+    window.location.assign(paymentUrl.toString());
+  };
+
+  const resumePurchase = async (pass: Pass) => {
+    if (
+      resumingPassId ||
+      buyingPlanId ||
+      !pass.purchase_payment_group_id ||
+      !pass.purchase_can_resume
+    ) {
+      return;
+    }
+
+    setResumingPassId(pass.id);
+    setError("");
+    setMessage("");
+
+    try {
+      await openPayment(pass.purchase_payment_group_id);
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Не удалось продолжить оплату абонемента.",
+      );
+      await load();
+    } finally {
+      setResumingPassId(null);
+    }
+  };
+
   const purchase = async (plan: Plan) => {
-    if (buyingPlanId) return;
-    const paymentReturnTo = window.location.pathname.startsWith("/maxapp")
-      ? "/maxapp?tab=passes"
-      : window.location.pathname.startsWith("/miniapp")
-        ? "/miniapp?tab=passes"
-        : "/account?tab=passes";
+    if (buyingPlanId || resumingPassId) return;
+
+    const pendingPurchase = data.passes.some(
+      (pass) =>
+        pass.plan_id === plan.id &&
+        pass.status === "pending_payment",
+    );
+
+    if (pendingPurchase) {
+      setError(
+        "По этому тарифу уже есть незавершённая покупка. Продолжите её в карточке абонемента или дождитесь обновления статуса.",
+      );
+      return;
+    }
+
+    const paymentReturnTo = getPaymentReturnTo();
     setBuyingPlanId(plan.id);
     setError("");
     setMessage("");
@@ -175,37 +260,10 @@ export default function AccountPassesPanel() {
         throw new Error("Сервер не вернул идентификатор платежа.");
       }
 
-      const paymentResponse = await fetch("/api/payments/create", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          payment_group_id: order.payment_group_id,
-          return_to: paymentReturnTo,
-        }),
-      });
-      const payment = await paymentResponse.json().catch(() => ({}));
-
-      if (!paymentResponse.ok) {
-        throw new Error(payment.error || "Не удалось начать оплату абонемента.");
-      }
-
-      if (payment.state === "succeeded") {
-        window.location.assign(paymentReturnTo);
-        return;
-      }
-
-      if (payment.state !== "pending" || typeof payment.confirmation_url !== "string") {
-        throw new Error("Платёжный сервис не вернул ссылку для оплаты.");
-      }
-
-      const paymentUrl = new URL(payment.confirmation_url);
-      if (paymentUrl.protocol !== "https:") {
-        throw new Error("Получена небезопасная ссылка оплаты.");
-      }
-      window.location.assign(paymentUrl.toString());
+      await openPayment(order.payment_group_id);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Не удалось купить абонемент.");
+      await load();
     } finally {
       setBuyingPlanId(null);
     }
@@ -289,6 +347,30 @@ export default function AccountPassesPanel() {
                       ? `Действует до конца ${lastValidDate(pass.expires_at, pass.timezone_snapshot)}`
                       : "Срок действия начнётся после подтверждения оплаты"}
                 </div>
+
+                {pass.status === "pending_payment" && !pass.late_payment_review && (
+                  <div className="mt-4 border-t border-white/10 pt-4">
+                    {pass.purchase_can_resume && pass.purchase_payment_group_id ? (
+                      <button
+                        type="button"
+                        onClick={() => void resumePurchase(pass)}
+                        disabled={Boolean(resumingPassId) || Boolean(buyingPlanId)}
+                        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {resumingPassId === pass.id ? (
+                          <RefreshCw size={15} className="animate-spin" />
+                        ) : (
+                          <WalletCards size={15} />
+                        )}
+                        Продолжить оплату
+                      </button>
+                    ) : (
+                      <p className="text-xs leading-5 text-amber-100/75">
+                        Срок резерва истёк или платёж требует дополнительной проверки. Не создавайте повторную покупку, пока статус этого заказа не обновится.
+                      </p>
+                    )}
+                  </div>
+                )}
               </article>
             ))}
           </div>
@@ -313,35 +395,66 @@ export default function AccountPassesPanel() {
               <div key={cityId}>
                 <h3 className="mb-3 text-sm font-semibold text-white/75">{group.cityName}</h3>
                 <div className="grid gap-3 md:grid-cols-2">
-                  {group.plans.map((plan) => (
-                    <article key={plan.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h4 className="font-semibold text-white">{plan.name}</h4>
-                          {plan.description && <p className="mt-1 text-xs leading-5 text-white/50">{plan.description}</p>}
+                  {group.plans.map((plan) => {
+                    const reviewPending = data.passes.some(
+                      (pass) =>
+                        pass.late_payment_review &&
+                        pass.plan_id === plan.id,
+                    );
+                    const purchasePending = data.passes.some(
+                      (pass) =>
+                        pass.plan_id === plan.id &&
+                        pass.status === "pending_payment",
+                    );
+
+                    return (
+                      <article key={plan.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <h4 className="font-semibold text-white">{plan.name}</h4>
+                            {plan.description && (
+                              <p className="mt-1 text-xs leading-5 text-white/50">
+                                {plan.description}
+                              </p>
+                            )}
+                          </div>
+                          <span className="text-lg font-semibold text-white">
+                            {money(plan.price_rub)}
+                          </span>
                         </div>
-                        <span className="text-lg font-semibold text-white">{money(plan.price_rub)}</span>
-                      </div>
-                      <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-white/55">
-                        <span className="inline-flex items-center gap-1.5"><Clock3 size={13} /> {plan.hours_count} часов</span>
-                        <span className="inline-flex items-center gap-1.5"><CalendarDays size={13} /> {plan.validity_label}</span>
-                      </div>
-                      {(() => {
-                        const reviewPending = data.passes.some((pass) => pass.late_payment_review && pass.plan_id === plan.id);
-                        return (
-                      <button
-                        type="button"
-                        onClick={() => void purchase(plan)}
-                        disabled={Boolean(buyingPlanId) || reviewPending}
-                        className="mt-5 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {buyingPlanId === plan.id ? <RefreshCw size={15} className="animate-spin" /> : <WalletCards size={15} />}
-                        {reviewPending ? "Покупка на проверке" : "Купить абонемент"}
-                      </button>
-                        );
-                      })()}
-                    </article>
-                  ))}
+                        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-white/55">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Clock3 size={13} /> {plan.hours_count} часов
+                          </span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <CalendarDays size={13} /> {plan.validity_label}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void purchase(plan)}
+                          disabled={
+                            Boolean(buyingPlanId) ||
+                            Boolean(resumingPassId) ||
+                            reviewPending ||
+                            purchasePending
+                          }
+                          className="mt-5 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-violet-500 px-4 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {buyingPlanId === plan.id ? (
+                            <RefreshCw size={15} className="animate-spin" />
+                          ) : (
+                            <WalletCards size={15} />
+                          )}
+                          {reviewPending
+                            ? "Покупка на проверке"
+                            : purchasePending
+                              ? "Есть незавершённая покупка"
+                              : "Купить абонемент"}
+                        </button>
+                      </article>
+                    );
+                  })}
                 </div>
               </div>
             ))}
@@ -351,7 +464,11 @@ export default function AccountPassesPanel() {
 
       {(error || message) && (
         <div className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${error ? "border-red-400/20 bg-red-400/[0.06] text-red-100" : "border-emerald-400/20 bg-emerald-400/[0.06] text-emerald-100"}`}>
-          {error ? <AlertTriangle size={16} className="mt-0.5 shrink-0" /> : <CheckCircle2 size={16} className="mt-0.5 shrink-0" />}
+          {error ? (
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+          ) : (
+            <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+          )}
           <span>{error || message}</span>
         </div>
       )}
