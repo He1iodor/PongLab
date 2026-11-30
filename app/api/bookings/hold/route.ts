@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { GET as getAvailability } from "@/app/api/availability/route";
 import {
@@ -38,6 +39,8 @@ type AdvancedOrderResult = {
   total_price_rub?: number;
   hold_expires_at?: string | null;
   funding_method?: "cash" | "pass";
+  user_pass_id?: string | null;
+  service_ids?: string[];
   pass_hours_consumed?: number;
   pass_hours_reserved?: number;
 };
@@ -187,6 +190,13 @@ function normalizeAdvancedOrder(value: AdvancedOrderResult) {
   };
 }
 
+function sameUuidList(left: string[], right: string[]) {
+  const normalize = (items: string[]) => items.map((item) => item.toLowerCase()).sort();
+  const a = normalize(left);
+  const b = normalize(right);
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
 async function getExistingAdvancedOrder(
   config: { url: string; key: string },
   userId: string,
@@ -297,22 +307,52 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Повтор того же запроса возвращает уже созданную группу, не создавая новую бронь.
+    // Повтор того же запроса возвращает прежний заказ только при полном совпадении параметров.
     if (advancedOrder && isUuid(requestKey)) {
       const existing = await getExistingAdvancedOrder(config, userId, requestKey);
       if (existing) {
         if (existing.state === "expired" || existing.state === "cancelled") {
           return errorResponse("Предыдущий резерв истёк. Выберите слоты заново.", 409);
         }
+
+        // Для этой проверки нужна версия RPC из миграции
+        // 20261130100000_harden_pass_service_idempotency.sql.
+        if (
+          (existing.funding_method !== "cash" && existing.funding_method !== "pass") ||
+          !Array.isArray(existing.service_ids) ||
+          existing.service_ids.some((id) => !isUuid(id)) ||
+          (existing.user_pass_id !== null && existing.user_pass_id !== undefined && !isUuid(existing.user_pass_id))
+        ) {
+          console.error("Existing booking order is missing idempotency identity fields.");
+          return errorResponse("Не удалось проверить параметры предыдущего заказа. Повторите попытку позже.", 503);
+        }
+
+        const existingPassId = existing.user_pass_id ?? null;
+        const requestedPassId = isUuid(userPassId) ? userPassId : null;
+
+        if (
+          existing.funding_method !== fundingMethod ||
+          existingPassId?.toLowerCase() !== requestedPassId?.toLowerCase() ||
+          !sameUuidList(existing.service_ids, serviceIds)
+        ) {
+          return errorResponse(
+            "Ключ предыдущего заказа уже использован с другим способом оплаты, абонементом или набором услуг. Обновите страницу и повторите выбор.",
+            409,
+          );
+        }
+
         const normalized = normalizeAdvancedOrder(existing);
         if (!normalized || normalized.bookings.length !== groups.length) {
           return errorResponse("Сервер вернул неполные данные предыдущего заказа.", 503);
         }
+
         const existingStarts = normalized.bookings.map((booking) => Date.parse(booking.start_at)).sort((a, b) => a - b);
         const requestedStarts = groups.map((group) => Date.parse(group.start_at)).sort((a, b) => a - b);
+
         if (existingStarts.some((start, index) => start !== requestedStarts[index])) {
           return errorResponse("Ключ предыдущего заказа уже использован для другого выбора слотов. Обновите страницу.", 409);
         }
+
         return NextResponse.json(normalized, { headers: { "Cache-Control": "no-store" } });
       }
     }
