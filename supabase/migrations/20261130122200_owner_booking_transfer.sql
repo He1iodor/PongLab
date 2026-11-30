@@ -43,6 +43,7 @@ DECLARE
     v_booking public.bookings%ROWTYPE;
     v_existing_operation public.booking_operations%ROWTYPE;
     v_operation public.booking_operations%ROWTYPE;
+    v_existing_target_table_name text;
 
     v_source_studio_id uuid;
     v_source_table_id uuid;
@@ -100,7 +101,15 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 2. Idempotent retry.
+    -- 2. Serialize requests using the same idempotency key.
+    --------------------------------------------------------------------
+
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+        pg_catalog.hashtextextended('owner-transfer:' || p_idempotency_key, 0)
+    );
+
+    --------------------------------------------------------------------
+    -- 3. Idempotent retry.
     --------------------------------------------------------------------
 
     SELECT *
@@ -126,28 +135,36 @@ BEGIN
                        WHERE b.id = p_booking_id
                    )
                )
-           OR (
-               p_target_table_id IS NOT NULL
-               AND v_existing_operation.target_table_id
-                   IS DISTINCT FROM p_target_table_id
-           )
+           OR v_existing_operation.metadata -> 'requested_target_table_id'
+               IS DISTINCT FROM pg_catalog.to_jsonb(p_target_table_id)
         THEN
             RAISE EXCEPTION 'Idempotency key was used for another operation';
         END IF;
+
+        SELECT st.name
+        INTO v_existing_target_table_name
+        FROM public.studio_tables st
+        WHERE st.id = v_existing_operation.target_table_id;
 
         RETURN pg_catalog.jsonb_build_object(
             'state', v_existing_operation.status,
             'operation_id', v_existing_operation.id,
             'booking_id', v_existing_operation.booking_id,
+            'source_table_id', v_existing_operation.metadata ->> 'source_table_id',
             'target_table_id', v_existing_operation.target_table_id,
+            'target_table_name', v_existing_target_table_name,
+            'source_start_at', v_existing_operation.source_start_at,
+            'source_end_at', v_existing_operation.source_end_at,
             'target_start_at', v_existing_operation.target_start_at,
             'target_end_at', v_existing_operation.target_end_at,
-            'price_rub', v_existing_operation.source_price_rub
+            'price_rub', v_existing_operation.source_price_rub,
+            'target_tariff_rub', (v_existing_operation.metadata ->> 'target_tariff_rub')::integer,
+            'price_preserved', true
         );
     END IF;
 
     --------------------------------------------------------------------
-    -- 3. Read source booking and studio.
+    -- 4. Read source booking and studio.
     --------------------------------------------------------------------
 
     SELECT
@@ -178,7 +195,7 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 4. Serialize booking operations in this studio.
+    -- 5. Serialize booking operations in this studio.
     --------------------------------------------------------------------
 
     PERFORM public.lock_ponglab_studio(v_source_studio_id);
@@ -200,13 +217,7 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 5. Validate booking payment state.
-    --
-    -- Confirmed bookings may be transferred regardless of the
-    -- customer's previous transfer history or the 2-hour cutoff.
-    --
-    -- Temporary unpaid reservations may be transferred only when
-    -- payment initialization has not started and the hold is valid.
+    -- 6. Validate booking payment state.
     --------------------------------------------------------------------
 
     IF v_booking.status = 'confirmed'
@@ -256,10 +267,7 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 6. Prevent conflicts with unresolved operations.
-    --
-    -- Completed customer transfers do not block an owner transfer.
-    -- This deliberately does not enforce the customer's one-time rule.
+    -- 7. Prevent conflicts with unresolved operations.
     --------------------------------------------------------------------
 
     IF EXISTS (
@@ -291,7 +299,7 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 7. Convert club-local time to an absolute timestamp.
+    -- 8. Convert club-local time to an absolute timestamp.
     --------------------------------------------------------------------
 
     v_target_start_at := p_target_start_local AT TIME ZONE v_timezone;
@@ -325,10 +333,7 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 8. Check the studio opening schedule.
-    --
-    -- Owner bypasses customer notice and transfer restrictions.
-    -- Actual opening hours, exceptions and the hourly slot grid remain.
+    -- 9. Check the studio opening schedule.
     --------------------------------------------------------------------
 
     IF EXISTS (
@@ -416,7 +421,7 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 9. Require every previously selected service to remain available.
+    -- 10. Require every previously selected service to remain available.
     --------------------------------------------------------------------
 
     IF EXISTS (
@@ -443,10 +448,8 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 10. Verify that the target slot has exactly one active hourly tariff.
-    --
-    -- This tariff is recorded for audit only.
-    -- It does not change the customer's original booking price.
+    -- 11. Verify the target slot has exactly one active hourly tariff.
+    -- This tariff is for audit only; the original price is preserved.
     --------------------------------------------------------------------
 
     SELECT
@@ -473,7 +476,7 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 11. Lock the customer booking stream and prevent user overlap.
+    -- 12. Lock the customer booking stream and prevent user overlap.
     --------------------------------------------------------------------
 
     PERFORM pg_catalog.pg_advisory_xact_lock(
@@ -493,10 +496,7 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 12. Select a table.
-    --
-    -- NULL target_table_id means automatic selection.
-    -- A specified table must be active, in this studio and available.
+    -- 13. Select a table.
     --------------------------------------------------------------------
 
     IF p_target_table_id IS NOT NULL THEN
@@ -560,7 +560,7 @@ BEGIN
     END IF;
 
     --------------------------------------------------------------------
-    -- 13. Record owner operation in the existing audit system.
+    -- 14. Record owner operation in the existing audit system.
     --------------------------------------------------------------------
 
     INSERT INTO public.booking_operations (
@@ -606,6 +606,7 @@ BEGIN
         pg_catalog.jsonb_build_object(
             'source_table_id', v_booking.table_id,
             'target_table_id', v_target_table_id,
+            'requested_target_table_id', p_target_table_id,
             'studio_id', v_source_studio_id,
             'timezone', v_timezone,
             'target_tariff_rub', v_target_price,
@@ -618,13 +619,7 @@ BEGIN
     RETURNING * INTO v_operation;
 
     --------------------------------------------------------------------
-    -- 14. Update only the booking table and time.
-    --
-    -- Intentionally unchanged:
-    -- price_rub, payment_group_id, payment_status, payment_id,
-    -- funding_method, booking_operation_id, status and hold expiry.
-    --
-    -- Pass allocation is not touched or deducted again.
+    -- 15. Update only the booking table and time.
     --------------------------------------------------------------------
 
     UPDATE public.bookings
@@ -635,8 +630,7 @@ BEGIN
     WHERE id = p_booking_id;
 
     --------------------------------------------------------------------
-    -- 15. Always create an in-app notification.
-    -- Existing notification delivery rules handle Telegram and MAX.
+    -- 16. Always create an in-app notification.
     --------------------------------------------------------------------
 
     v_notification_message := pg_catalog.left(
@@ -676,7 +670,7 @@ BEGIN
     ON CONFLICT (user_id, event_key) DO NOTHING;
 
     --------------------------------------------------------------------
-    -- 16. Return operation details.
+    -- 17. Return operation details.
     --------------------------------------------------------------------
 
     RETURN pg_catalog.jsonb_build_object(
