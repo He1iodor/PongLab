@@ -43,6 +43,7 @@ type Booking = {
   door_controller_available: boolean;
   door_controller_online: boolean;
   door_state: "open" | "closed" | "unknown" | null;
+  door_last_seen_at: string | null;
   transfer_used: boolean;
   transfer_blocked: boolean;
   transfer_operation_id: string | null;
@@ -95,6 +96,16 @@ function clockTime(value: string, timezone: string) {
     minute: "2-digit",
     timeZone: timezone || "Europe/Moscow",
   }).format(new Date(value));
+}
+
+function formatLastSeen(value: string | null) {
+  if (!value) return "время сигнала неизвестно";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "время сигнала неизвестно";
+  return new Intl.DateTimeFormat("ru-RU", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(date);
 }
 
 function statusLabel(booking: Booking, now: number) {
@@ -412,10 +423,15 @@ function DoorAccess({
         )}
       </div>
 
-      {!booking.door_controller_available && (
+      {booking.door_controller_available ? (
         <p className="mt-2 text-xs leading-5 text-white/55">
-          Открытие через кабинет временно недоступно.
-          Обратитесь к администратору.
+          {booking.door_controller_online
+            ? `Последний сигнал: ${formatLastSeen(booking.door_last_seen_at)}. Состояние двери: ${booking.door_state === "open" ? "открыта" : booking.door_state === "closed" ? "закрыта" : "не определено"}.`
+            : `Последнее известное состояние: ${booking.door_state === "open" ? "открыта" : booking.door_state === "closed" ? "закрыта" : "не определено"}. Последний сигнал: ${formatLastSeen(booking.door_last_seen_at)}. Это не текущее состояние двери.`}
+        </p>
+      ) : (
+        <p className="mt-2 text-xs leading-5 text-white/55">
+          В клубе нет единственного активного дверного контроллера. Открытие через кабинет недоступно.
         </p>
       )}
 
