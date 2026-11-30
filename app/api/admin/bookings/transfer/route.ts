@@ -192,7 +192,7 @@ function mapRpcError(error: RpcError): {
     };
   }
 
-    if (
+  if (
     message.includes("invalid owner transfer parameters") ||
     message.includes("target start must be aligned to a whole minute") ||
     message.includes("target table must be active") ||
@@ -212,13 +212,6 @@ function mapRpcError(error: RpcError): {
     return {
       message:
         "Выбранные дата, время или стол не подходят. Проверьте расписание клуба, доступность услуг и корректность времени.",
-      status: 400,
-    };
-  } message.includes("source and target booking are identical")
-  ) {
-    return {
-      message:
-        "Выбранное время или стол не подходят. Проверьте расписание и доступность услуг.",
       status: 400,
     };
   }
