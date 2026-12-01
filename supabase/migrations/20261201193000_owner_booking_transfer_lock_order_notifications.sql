@@ -488,6 +488,7 @@ $old$,
     IF (
         OLD.start_at IS DISTINCT FROM NEW.start_at
         OR OLD.end_at IS DISTINCT FROM NEW.end_at
+        OR OLD.table_id IS DISTINCT FROM NEW.table_id
     )
     AND EXISTS (
         SELECT 1
