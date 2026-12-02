@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -18,6 +17,8 @@ type Pass = {
   city_name: string;
   plan_name_snapshot: string;
   plan_price_rub_snapshot: number;
+  discount_amount_rub: number;
+  net_purchase_price_rub: number;
   total_hours: number;
   remaining_hours: number;
   reserved_hours: number;
@@ -97,6 +98,7 @@ export default function AccountPassesPanel() {
   const [buyingPlanId, setBuyingPlanId] = useState<string | null>(null);
   const [resumingPassId, setResumingPassId] = useState<string | null>(null);
   const [requestKeys, setRequestKeys] = useState<PurchaseKeyMap>({});
+  const [promoCode, setPromoCode] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -199,9 +201,7 @@ export default function AccountPassesPanel() {
     } finally {
       setResumingPassId(null);
     }
-  };
-
-  const purchase = async (plan: Plan) => {
+  };  const purchase = async (plan: Plan) => {
     if (buyingPlanId || resumingPassId) return;
 
     const pendingPurchase = data.passes.some(
@@ -230,7 +230,11 @@ export default function AccountPassesPanel() {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan_id: plan.id, request_key: requestKey }),
+        body: JSON.stringify({
+          plan_id: plan.id,
+          request_key: requestKey,
+          promo_code: promoCode.trim() || null,
+        }),
       });
       const order = await orderResponse.json().catch(() => ({}));
 
@@ -246,7 +250,16 @@ export default function AccountPassesPanel() {
       }
 
       if (order.state === "succeeded") {
-        setMessage("Абонемент уже активирован.");
+        const discount = Number(order.discount_amount_rub ?? 0);
+        const appliedCode =
+          typeof order.applied_promo_code === "string"
+            ? order.applied_promo_code
+            : "";
+        setMessage(
+          discount > 0
+            ? `Абонемент активирован. Скидка: ${money(discount)}${appliedCode ? ` по промокоду ${appliedCode}` : ""}.`
+            : "Абонемент уже активирован.",
+        );
         setRequestKeys((current) => {
           const next = { ...current };
           delete next[plan.id];
@@ -335,7 +348,17 @@ export default function AccountPassesPanel() {
                   <div className="text-right text-xs text-white/50">
                     <p>Остаток: {pass.remaining_hours} ч.</p>
                     <p>Зарезервировано: {pass.reserved_hours} ч.</p>
-                    <p className="mt-1">{money(pass.plan_price_rub_snapshot)}</p>
+                    <p className="mt-1 line-through decoration-white/35">
+                      {money(pass.plan_price_rub_snapshot)}
+                    </p>
+                    {pass.discount_amount_rub > 0 && (
+                      <p className="text-emerald-300">
+                        Скидка: −{money(pass.discount_amount_rub)}
+                      </p>
+                    )}
+                    <p className="font-semibold text-white">
+                      Оплачено: {money(pass.net_purchase_price_rub)}
+                    </p>
                   </div>
                 </div>
 
@@ -346,9 +369,7 @@ export default function AccountPassesPanel() {
                     : pass.expires_at
                       ? `Действует до конца ${lastValidDate(pass.expires_at, pass.timezone_snapshot)}`
                       : "Срок действия начнётся после подтверждения оплаты"}
-                </div>
-
-                {pass.status === "pending_payment" && !pass.late_payment_review && (
+                </div>                {pass.status === "pending_payment" && !pass.late_payment_review && (
                   <div className="mt-4 border-t border-white/10 pt-4">
                     {pass.purchase_can_resume && pass.purchase_payment_group_id ? (
                       <button
@@ -382,6 +403,30 @@ export default function AccountPassesPanel() {
           <h2 className="text-lg font-semibold text-white">Купить абонемент</h2>
           <p className="mt-1 text-sm text-white/50">
             Срок действия — один календарный месяц. После покупки возврат не предусмотрен.
+          </p>
+        </div>
+
+        <div className="mb-4 max-w-md">
+          <label htmlFor="pass-promo-code" className="mb-2 block text-xs font-medium text-white/65">
+            Промокод
+          </label>
+          <input
+            id="pass-promo-code"
+            type="text"
+            value={promoCode}
+            onChange={(event) => {
+              setPromoCode(event.target.value);
+              setRequestKeys({});
+              setError("");
+              setMessage("");
+            }}
+            maxLength={64}
+            autoComplete="off"
+            placeholder="Введите промокод"
+            className="h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-violet-400/60"
+          />
+          <p className="mt-1.5 text-xs leading-5 text-white/40">
+            Если доступна автоматическая акция и промокод, система применит наиболее выгодную скидку.
           </p>
         </div>
 
