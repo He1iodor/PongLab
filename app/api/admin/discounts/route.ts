@@ -20,7 +20,9 @@ function getConfig() {
 function isUuid(value: unknown): value is string {
   return (
     typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      value,
+    )
   );
 }
 
@@ -205,6 +207,14 @@ export async function GET(request: NextRequest) {
 
     const enrichedReviews = reviews.map((review) => ({
       ...review,
+
+      // Имена полей интерфейса сохраняются совместимыми
+      // с фактической схемой discount_redemptions.
+      requested_code_snapshot:
+        review.requested_promo_code_snapshot ?? null,
+      applied_code_snapshot:
+        review.applied_promo_code_snapshot ?? null,
+
       user: userById.get(String(review.user_id)) ?? null,
       campaign:
         campaignById.get(String(review.campaign_id)) ?? null,
@@ -357,7 +367,10 @@ async function saveCampaign(
 
     if (knownErrors.some((item) => message.includes(item))) {
       return response(
-        { error: "Не удалось сохранить кампанию. Проверьте параметры, области действия и промокоды." },
+        {
+          error:
+            "Не удалось сохранить кампанию. Проверьте параметры, области действия и промокоды.",
+        },
         400,
       );
     }
