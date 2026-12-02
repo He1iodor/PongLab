@@ -79,9 +79,17 @@ type HoldResult = {
     start_at: string;
     end_at: string;
     price_rub: number;
+    discount_amount_rub?: number;
+    net_price_rub?: number;
     hold_expires_at: string | null;
   }>;
   total_price_rub: number;
+  gross_total_rub?: number;
+  discount_amount_rub?: number;
+  net_total_rub?: number;
+  campaign_name?: string | null;
+  applied_promo_code?: string | null;
+  requested_promo_code?: string | null;
   hold_expires_at: string | null;
   pass_hours_consumed?: number;
   pass_hours_reserved?: number;
@@ -110,6 +118,7 @@ type BookingDraft = {
   selected_pass_id?: string;
   selected_service_ids?: string[];
   request_key?: string;
+  promo_code?: string;
 };
 
 const BOOKING_DRAFT_KEY = "ponglab_booking_draft_v1";
@@ -142,11 +151,7 @@ function isValidHoldResult(value: unknown): value is HoldResult {
 
   const nextStep = hold.next_step ?? "payment";
   if (nextStep === "confirmed") {
-    return (
-      hold.payment_group_id === null &&
-      hold.funding_method === "pass" &&
-      hold.total_price_rub === 0
-    );
+    return hold.payment_group_id === null && hold.total_price_rub === 0;
   }
 
   const expiresAt = Date.parse(String(hold.hold_expires_at ?? ""));
@@ -285,14 +290,14 @@ export default function BookingCalendar({
   const [selectedPassId, setSelectedPassId] = useState("");
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [bookingRequestKey, setBookingRequestKey] = useState("");
+  const [promoCode, setPromoCode] = useState("");
   const [loadingPasses, setLoadingPasses] = useState(false);
   const [loadingServices, setLoadingServices] = useState(false);
   const [serviceInfo, setServiceInfo] = useState<StudioService | null>(null);
   const [confirmedMessage, setConfirmedMessage] = useState("");
   const selectionInitialized = useRef(false);
 
-  const selectedStudio = useMemo(
-    () => studios.find((studio) => studio.id === studioId) ?? null,
+  const selectedStudio = useMemo(    () => studios.find((studio) => studio.id === studioId) ?? null,
     [studios, studioId],
   );
 
@@ -436,6 +441,7 @@ export default function BookingCalendar({
           setSelectedPassId(typeof parsed.selected_pass_id === "string" ? parsed.selected_pass_id : "");
           setSelectedServiceIds(Array.isArray(parsed.selected_service_ids) ? parsed.selected_service_ids.filter((id): id is string => typeof id === "string").slice(0, 2) : []);
           setBookingRequestKey(typeof parsed.request_key === "string" ? parsed.request_key : "");
+          setPromoCode(typeof parsed.promo_code === "string" ? parsed.promo_code.slice(0, 64) : "");
 
           if (isValidHoldResult(parsed.hold_result)) {
             setHoldResult(parsed.hold_result);
@@ -490,6 +496,7 @@ export default function BookingCalendar({
         selected_pass_id: selectedPassId,
         selected_service_ids: selectedServiceIds,
         request_key: bookingRequestKey || undefined,
+        promo_code: promoCode,
       };
 
       window.sessionStorage.setItem(
@@ -511,6 +518,7 @@ export default function BookingCalendar({
     selectedPassId,
     selectedServiceIds,
     bookingRequestKey,
+    promoCode,
   ]);
 
   useEffect(() => {
@@ -585,8 +593,7 @@ export default function BookingCalendar({
       })
       .then((items) => {
         if (!cancelled) setPasses(items);
-      })
-      .catch(() => {
+      })      .catch(() => {
         if (!cancelled) setPasses([]);
       })
       .finally(() => {
@@ -802,10 +809,9 @@ export default function BookingCalendar({
     setHoldResult(null);
     setConfirmedMessage("");
 
-    const advancedOrder = fundingMethod === "pass" || selectedServiceIds.length > 0;
     const storedKeyIsValid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookingRequestKey);
-    const requestKey = advancedOrder ? (storedKeyIsValid ? bookingRequestKey : crypto.randomUUID()) : null;
-    if (requestKey) setBookingRequestKey(requestKey);
+    const requestKey = storedKeyIsValid ? bookingRequestKey : crypto.randomUUID();
+    setBookingRequestKey(requestKey);
 
     try {
       const response = await fetch("/api/bookings/hold", {
@@ -820,6 +826,7 @@ export default function BookingCalendar({
           user_pass_id: fundingMethod === "pass" ? selectedPassId : null,
           service_ids: selectedServiceIds,
           request_key: requestKey,
+          promo_code: promoCode.trim() || null,
           groups: bookingGroups.map((group) => ({
             start_at: group.start_at,
             duration_minutes: 60,
@@ -830,7 +837,7 @@ export default function BookingCalendar({
       const result = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        if (response.status === 409 && advancedOrder) setBookingRequestKey("");
+        if (response.status === 409) setBookingRequestKey("");
         throw new Error(
           result.error ||
             (response.status === 401
@@ -864,9 +871,17 @@ export default function BookingCalendar({
           start_at: String(booking.start_at),
           end_at: String(booking.end_at),
           price_rub: Number(booking.price_rub),
+          discount_amount_rub: Number(booking.discount_amount_rub ?? 0),
+          net_price_rub: Number(booking.net_price_rub ?? booking.price_rub),
           hold_expires_at: typeof booking.hold_expires_at === "string" ? booking.hold_expires_at : null,
         })),
         total_price_rub: Number(result.total_price_rub ?? 0),
+        gross_total_rub: Number(result.gross_total_rub ?? result.total_price_rub ?? 0),
+        discount_amount_rub: Number(result.discount_amount_rub ?? 0),
+        net_total_rub: Number(result.net_total_rub ?? result.total_price_rub ?? 0),
+        campaign_name: typeof result.campaign_name === "string" ? result.campaign_name : null,
+        applied_promo_code: typeof result.applied_promo_code === "string" ? result.applied_promo_code : null,
+        requested_promo_code: typeof result.requested_promo_code === "string" ? result.requested_promo_code : null,
         hold_expires_at: typeof result.hold_expires_at === "string" ? result.hold_expires_at : null,
         pass_hours_consumed: Number(result.pass_hours_consumed ?? 0),
         pass_hours_reserved: Number(result.pass_hours_reserved ?? 0),
@@ -878,8 +893,11 @@ export default function BookingCalendar({
 
       setHoldResult(normalized);
       setSelectionError("");
-      if (normalized.next_step === "confirmed") {
-        setConfirmedMessage(`Бронирование подтверждено. Списано часов с абонемента: ${normalized.pass_hours_consumed || normalized.bookings.length}.`);
+      if (normalized.next_step === "confirmed") {        setConfirmedMessage(
+          normalized.funding_method === "pass"
+            ? `Бронирование подтверждено. Списано часов с абонемента: ${normalized.pass_hours_consumed || normalized.bookings.length}.`
+            : `Бронирование и выбранные услуги подтверждены. Скидка: ${money(normalized.discount_amount_rub || 0)}.`,
+        );
         clearBookingDraft();
         void fetch("/api/account/passes", { credentials: "same-origin", cache: "no-store" })
           .then((passResponse) => passResponse.json())
@@ -1184,9 +1202,7 @@ export default function BookingCalendar({
                 </span>
               </div>
             ))}
-          </div>
-
-          <div className="mt-5 rounded-xl border border-white/10 bg-black/10 p-4">
+          </div>          <div className="mt-5 rounded-xl border border-white/10 bg-black/10 p-4">
             <p className="text-sm font-semibold text-white">Способ оплаты слотов</p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <button
@@ -1290,6 +1306,29 @@ export default function BookingCalendar({
 
           <label className="mt-4 block">
             <span className="mb-2 block text-xs font-medium text-white/55">
+              Промокод (необязательно)
+            </span>
+            <input
+              type="text"
+              value={promoCode}
+              maxLength={64}
+              onChange={(event) => {
+                setPromoCode(event.target.value.slice(0, 64));
+                setBookingRequestKey("");
+                setHoldResult(null);
+                setConfirmedMessage("");
+              }}
+              placeholder="Введите промокод"
+              autoCapitalize="characters"
+              className="h-11 w-full rounded-xl border border-white/10 bg-[#11152A] px-3 text-sm uppercase text-white outline-none placeholder:normal-case placeholder:text-white/25 focus:border-[#A77BFF]/60"
+            />
+            <span className="mt-1 block text-[10px] text-white/35">
+              Если доступна автоматическая акция, сервер сравнит её с промокодом и применит более выгодный вариант.
+            </span>
+          </label>
+
+          <label className="mt-4 block">
+            <span className="mb-2 block text-xs font-medium text-white/55">
               Комментарий для администратора (необязательно)
             </span>
             <textarea
@@ -1336,8 +1375,17 @@ export default function BookingCalendar({
                     <CheckCircle2 size={17} /> Бронирование подтверждено
                   </div>
                   <p className="mt-2 text-xs leading-5 text-white/60">
-                    {confirmedMessage || "Часы списаны с абонемента. Бронь уже отображается в личном кабинете."}
+                    {confirmedMessage || (holdResult.funding_method === "pass"
+                      ? "Часы списаны с абонемента. Бронь уже отображается в личном кабинете."
+                      : "Заказ активирован без оплаты. Бронь уже отображается в личном кабинете.")}
                   </p>
+                  {(holdResult.discount_amount_rub ?? 0) > 0 && (
+                    <div className="mt-3 rounded-lg bg-black/10 p-3 text-xs text-white/65">
+                      <div className="flex justify-between gap-3"><span>Стоимость до скидки</span><span>{money(holdResult.gross_total_rub ?? 0)}</span></div>
+                      <div className="mt-1 flex justify-between gap-3 text-emerald-200"><span>Скидка{holdResult.applied_promo_code ? ` · ${holdResult.applied_promo_code}` : ""}</span><span>−{money(holdResult.discount_amount_rub ?? 0)}</span></div>
+                      <div className="mt-2 flex justify-between gap-3 border-t border-white/10 pt-2 font-semibold text-white"><span>Итого</span><span>{money(holdResult.net_total_rub ?? 0)}</span></div>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -1366,11 +1414,15 @@ export default function BookingCalendar({
                       timeZone: selectedStudio?.timezone || "Europe/Moscow",
                     }).format(new Date(holdResult.hold_expires_at)) : "окончания резерва"}. Завершите оплату в течение 5 минут.
                   </p>
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs text-white/40">К оплате</p>
-                      <p className="text-xl font-semibold text-white">{money(holdResult.total_price_rub)}</p>
-                    </div>
+                  <div className="mt-4 rounded-lg bg-black/10 p-3 text-xs text-white/65">
+                    <div className="flex justify-between gap-3"><span>Стоимость до скидки</span><span>{money(holdResult.gross_total_rub ?? holdResult.total_price_rub)}</span></div>
+                    {(holdResult.discount_amount_rub ?? 0) > 0 && (
+                      <div className="mt-1 flex justify-between gap-3 text-emerald-200"><span>Скидка{holdResult.applied_promo_code ? ` · ${holdResult.applied_promo_code}` : ""}</span><span>−{money(holdResult.discount_amount_rub ?? 0)}</span></div>
+                    )}
+                    {holdResult.campaign_name && <p className="mt-1 text-[10px] text-white/40">{holdResult.campaign_name}</p>}
+                    <div className="mt-2 flex justify-between gap-3 border-t border-white/10 pt-2 font-semibold text-white"><span>К оплате</span><span>{money(holdResult.net_total_rub ?? holdResult.total_price_rub)}</span></div>
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
                     <button
                       type="button"
                       onClick={() => void startPayment()}
