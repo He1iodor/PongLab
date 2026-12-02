@@ -71,11 +71,9 @@ async function resolveReview(args: Record<string, unknown>) {
 /**
  * POST /api/admin/discounts/review
  *
- * Фиксирует результат ручной проверки покупки абонемента,
- * которая перешла в review_pending после неоднозначного
- * результата оплаты.
+ * Фиксирует результат ручной проверки покупки абонемента.
  *
- * Важно: этот endpoint НЕ инициирует возврат в YooKassa.
+ * Важно: endpoint НЕ инициирует возврат в YooKassa.
  * При full_refund_confirmed владелец должен предварительно
  * выполнить возврат в кабинете YooKassa.
  */
@@ -120,13 +118,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // Ограничение соответствует SQL-функции.
   if (
     reviewNote !== undefined &&
     reviewNote !== null &&
-    (typeof reviewNote !== "string" || reviewNote.length > 1000)
+    (typeof reviewNote !== "string" || reviewNote.length > 2000)
   ) {
     return response(
-      { error: "Комментарий не должен превышать 1000 символов." },
+      { error: "Комментарий не должен превышать 2000 символов." },
       400,
     );
   }
@@ -135,15 +134,16 @@ export async function POST(request: NextRequest) {
   let refundAmount: number | null = null;
 
   if (resolution === "full_refund_confirmed") {
+    // SQL-функция принимает идентификатор длиной до 200 символов.
     if (
       typeof providerRefundId !== "string" ||
       providerRefundId.trim().length < 1 ||
-      providerRefundId.trim().length > 255
+      providerRefundId.trim().length > 200
     ) {
       return response(
         {
           error:
-            "Укажите идентификатор фактически выполненного возврата в YooKassa.",
+            "Укажите корректный идентификатор фактически выполненного возврата в YooKassa (до 200 символов).",
         },
         400,
       );
@@ -174,7 +174,9 @@ export async function POST(request: NextRequest) {
       p_provider_refund_id: refundId,
       p_provider_refund_amount_rub: refundAmount,
       p_review_note:
-        typeof reviewNote === "string" ? reviewNote.trim() || null : null,
+        typeof reviewNote === "string"
+          ? reviewNote.trim() || null
+          : null,
     });
 
     return response({
@@ -192,11 +194,10 @@ export async function POST(request: NextRequest) {
 
     const knownErrors = [
       "Owner access required",
-      "Discount redemption not found",
-      "Discount redemption is not awaiting review",
-      "Invalid discount review resolution",
-      "Provider refund details are required",
-      "Provider refund amount is insufficient",
+      "Discount redemption is not awaiting pass purchase review",
+      "Invalid discount review parameters",
+      "Confirmed full refund ID and amount are required",
+      "Discount usage could not be restored",
     ];
 
     if (knownErrors.some((item) => message.includes(item))) {
