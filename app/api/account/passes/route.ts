@@ -1,10 +1,8 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import {
   getSessionTokenFromRequest,
   isYooKassaReadyForPayments,
   resolveSessionUserId,
-  supabaseRpc,
 } from "@/lib/yookassa";
 
 export const runtime = "nodejs";
@@ -17,6 +15,8 @@ type PassRow = {
   purchase_payment_group_id: string | null;
   plan_name_snapshot: string;
   plan_price_rub_snapshot: number;
+  discount_amount_rub: number;
+  net_purchase_price_rub: number;
   total_hours: number;
   remaining_hours: number;
   reserved_hours: number;
@@ -59,6 +59,12 @@ type PurchaseOrderResult = {
   pass_id?: string;
   payment_group_id?: string;
   amount_rub?: number;
+  gross_amount_rub?: number;
+  discount_amount_rub?: number;
+  net_amount_rub?: number;
+  campaign_name?: string | null;
+  applied_promo_code?: string | null;
+  requested_promo_code?: string | null;
   hold_expires_at?: string | null;
 };
 
@@ -80,6 +86,38 @@ function getConfig() {
   const url = process.env.SUPABASE_URL?.replace(/\/+$/, "");
   const key = process.env.SUPABASE_SECRET_KEY;
   return url && key ? { url, key } : null;
+}
+
+async function callRpc<T>(
+  functionName: string,
+  payload: Record<string, unknown>,
+): Promise<T> {
+  const config = getConfig();
+  if (!config) throw new Error("SUPABASE_CONFIGURATION_UNAVAILABLE");
+
+  const result = await fetch(`${config.url}/rest/v1/rpc/${functionName}`, {
+    method: "POST",
+    headers: {
+      apikey: config.key,
+      Authorization: `Bearer ${config.key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if (!result.ok) {
+    const data = await result.json().catch(() => ({}));
+    const message = typeof data?.message === "string"
+      ? data.message
+      : typeof data?.details === "string"
+        ? data.details
+        : `SUPABASE_RPC_FAILED_${result.status}`;
+    throw new Error(message.slice(0, 240));
+  }
+
+  return (await result.json()) as T;
 }
 
 async function selectRows<T>(
@@ -119,9 +157,7 @@ async function getUserId(request: NextRequest) {
   const token = getSessionTokenFromRequest(request);
   if (!token) return null;
   return resolveSessionUserId(token);
-}
-
-/**
+}/**
  * Продолжение оплаты разрешается только для ещё действующего заказа:
  * - платёж уже создан в YooKassa и его можно получить повторно;
  * - либо инициализация началась менее 5 минут назад;
@@ -162,7 +198,7 @@ export async function GET(request: NextRequest) {
     const [passes, plans, cities] = await Promise.all([
       selectRows<PassRow>("user_passes", {
         select:
-          "id,plan_id,city_id,purchase_payment_group_id,plan_name_snapshot,plan_price_rub_snapshot,total_hours,remaining_hours,reserved_hours,status,starts_at,expires_at,purchased_at,purchase_local_date,timezone_snapshot,created_at",
+          "id,plan_id,city_id,purchase_payment_group_id,plan_name_snapshot,plan_price_rub_snapshot,discount_amount_rub,net_purchase_price_rub,total_hours,remaining_hours,reserved_hours,status,starts_at,expires_at,purchased_at,purchase_local_date,timezone_snapshot,created_at",
         user_id: `eq.${userId}`,
         order: "created_at.desc",
       }),
@@ -259,9 +295,7 @@ export async function GET(request: NextRequest) {
       503,
     );
   }
-}
-
-export async function POST(request: NextRequest) {
+}export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
   if (!origin || origin !== new URL(request.url).origin) {
     return response({ error: "Недопустимый запрос." }, 403);
@@ -286,28 +320,34 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  if (
+    input.promo_code !== undefined &&
+    input.promo_code !== null &&
+    (typeof input.promo_code !== "string" ||
+      input.promo_code.trim().length < 3 ||
+      input.promo_code.trim().length > 64)
+  ) {
+    return response({ error: "Промокод должен содержать от 3 до 64 символов." }, 400);
+  }
+
+  const promoCode =
+    typeof input.promo_code === "string" && input.promo_code.trim()
+      ? input.promo_code.trim().toUpperCase()
+      : null;
+
   try {
     const userId = await getUserId(request);
     if (!userId) {
       return response({ error: "Войдите в личный кабинет." }, 401);
     }
 
-    if (!isYooKassaReadyForPayments()) {
-      return response(
-        {
-          error:
-            "Покупка абонемента временно недоступна: платёжный сервис не настроен.",
-        },
-        503,
-      );
-    }
-
-    const result = await supabaseRpc<PurchaseOrderResult>(
+    const result = await callRpc<PurchaseOrderResult>(
       "create_customer_pass_purchase_order",
       {
         p_user_id: userId,
         p_plan_id: input.plan_id,
         p_request_key: input.request_key,
+        p_promo_code: promoCode,
       },
     );
 
@@ -326,6 +366,12 @@ export async function POST(request: NextRequest) {
         success: true,
         state: "succeeded",
         pass_id: result.pass_id,
+        gross_amount_rub: Number(result.gross_amount_rub ?? 0),
+        discount_amount_rub: Number(result.discount_amount_rub ?? 0),
+        net_amount_rub: Number(result.net_amount_rub ?? result.amount_rub ?? 0),
+        campaign_name: result.campaign_name ?? null,
+        applied_promo_code: result.applied_promo_code ?? null,
+        requested_promo_code: result.requested_promo_code ?? null,
       });
     }
 
@@ -339,25 +385,79 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!isYooKassaReadyForPayments()) {
+      const groups = await selectRows<PaymentGroupRow>("payment_groups", {
+        select: "id,status,hold_expires_at,provider_payment_id,payment_init_started_at",
+        id: `eq.${result.payment_group_id}`,
+        limit: "1",
+      });
+      const group = groups[0];
+
+      // Не отменяем заказ, если платёж мог уже уйти в YooKassa.
+      // Такой заказ должен пройти штатную обработку тайм-аута/позднего ответа.
+      if (
+        group &&
+        group.status === "pending" &&
+        !group.provider_payment_id &&
+        !group.payment_init_started_at
+      ) {
+        await callRpc<string>("apply_payment_group_failure", {
+          p_payment_group_id: result.payment_group_id,
+          p_final_status: "failed",
+          p_provider_payment_id: null,
+          p_failure_reason: "payment_provider_not_configured",
+        });
+        return response(
+          {
+            error: "Покупка абонемента временно недоступна: платёжный сервис не настроен. Резерв отменён, лимит скидки освобождён.",
+          },
+          503,
+        );
+      }
+
+      return response(
+        {
+          error: "Платёжная инициализация уже началась. Не создавайте повторный заказ; проверьте статус абонемента в личном кабинете.",
+        },
+        503,
+      );
+    }
+
     return response({
       success: true,
       state: "pending",
       pass_id: result.pass_id,
       payment_group_id: result.payment_group_id,
-      amount_rub: result.amount_rub,
+      amount_rub: result.net_amount_rub ?? result.amount_rub,
+      gross_amount_rub: result.gross_amount_rub,
+      discount_amount_rub: result.discount_amount_rub,
+      net_amount_rub: result.net_amount_rub ?? result.amount_rub,
+      campaign_name: result.campaign_name ?? null,
+      applied_promo_code: result.applied_promo_code ?? null,
+      requested_promo_code: result.requested_promo_code ?? null,
       hold_expires_at: result.hold_expires_at,
     });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+
+    const promoErrors: Record<string, { error: string; status: number }> = {
+      PROMO_CODE_INVALID: { error: "Промокод не найден, неактивен или больше не действует.", status: 400 },
+      PROMO_CODE_NOT_APPLICABLE: { error: "Этот промокод не подходит для выбранного абонемента.", status: 400 },
+      PROMO_CODE_LIMIT_REACHED: { error: "Лимит использований этого промокода исчерпан.", status: 409 },
+      PROMO_CODE_USER_LIMIT_REACHED: { error: "Вы уже использовали доступное количество скидок по этой акции.", status: 409 },
+      DISCOUNT_REQUEST_KEY_REUSED: { error: "Промокод изменился. Повторите создание заказа.", status: 409 },
+    };
+
+    const mapped = promoErrors[message];
+    if (mapped) return response({ error: mapped.error }, mapped.status);
+
     console.error("[account-passes] purchase order failed", {
-      errorName:
-        error instanceof Error ? error.name : "UnknownError",
+      errorName: error instanceof Error ? error.name : "UnknownError",
+      message: message.slice(0, 180),
     });
 
     return response(
-      {
-        error:
-          "Не удалось создать заказ абонемента. Повторите попытку.",
-      },
+      { error: "Не удалось создать заказ абонемента. Повторите попытку." },
       503,
     );
   }
