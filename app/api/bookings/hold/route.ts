@@ -36,8 +36,16 @@ type AdvancedOrderResult = {
     price_rub: number;
     status: string;
     hold_expires_at: string | null;
+    discount_amount_rub?: number;
+    net_price_rub?: number;
   }>;
   total_price_rub?: number;
+  gross_total_rub?: number;
+  discount_amount_rub?: number;
+  net_total_rub?: number;
+  campaign_name?: string | null;
+  applied_promo_code?: string | null;
+  requested_promo_code?: string | null;
   hold_expires_at?: string | null;
   funding_method?: "cash" | "pass";
   user_pass_id?: string | null;
@@ -174,6 +182,8 @@ function normalizeAdvancedOrder(value: AdvancedOrderResult) {
     start_at: row.start_at,
     end_at: row.end_at,
     price_rub: Number(row.price_rub),
+    discount_amount_rub: Number(row.discount_amount_rub ?? 0),
+    net_price_rub: Number(row.net_price_rub ?? row.price_rub),
     status: row.status,
     hold_expires_at: row.hold_expires_at ?? null,
   }));
@@ -183,6 +193,12 @@ function normalizeAdvancedOrder(value: AdvancedOrderResult) {
     payment_group_id: isUuid(value.payment_group_id) ? value.payment_group_id : null,
     bookings,
     total_price_rub: Number(value.total_price_rub ?? 0),
+    gross_total_rub: Number(value.gross_total_rub ?? value.total_price_rub ?? 0),
+    discount_amount_rub: Number(value.discount_amount_rub ?? 0),
+    net_total_rub: Number(value.net_total_rub ?? value.total_price_rub ?? 0),
+    campaign_name: typeof value.campaign_name === "string" ? value.campaign_name : null,
+    applied_promo_code: typeof value.applied_promo_code === "string" ? value.applied_promo_code : null,
+    requested_promo_code: typeof value.requested_promo_code === "string" ? value.requested_promo_code : null,
     hold_expires_at: value.hold_expires_at ?? null,
     next_step: value.next_step === "confirmed" || state === "confirmed" ? "confirmed" : "payment",
     funding_method: value.funding_method === "pass" ? "pass" : "cash",
@@ -257,20 +273,23 @@ export async function POST(request: NextRequest) {
   const userPassId = data.user_pass_id === undefined || data.user_pass_id === null ? null : data.user_pass_id;
   const serviceIds = parseServiceIds(data.service_ids);
   const requestKey = data.request_key;
-  const advancedOrder = isUuid(requestKey) && (fundingMethod === "pass" || (serviceIds !== null && serviceIds.length > 0));
+  const rawPromoCode = data.promo_code;
+  if (rawPromoCode !== undefined && rawPromoCode !== null && typeof rawPromoCode !== "string") {
+    return errorResponse("Некорректный промокод.", 400);
+  }
+  const promoCode = typeof rawPromoCode === "string" ? rawPromoCode.trim() : "";
+  if (promoCode.length > 64 || (promoCode.length > 0 && promoCode.length < 3)) {
+    return errorResponse("Промокод должен содержать от 3 до 64 символов.", 400);
+  }
+  const normalizedPromoCode = promoCode.toUpperCase();
 
   if (serviceIds === null) return errorResponse("Выбраны некорректные дополнительные услуги.", 400);
+  if (!isUuid(requestKey)) return errorResponse("Не удалось подтвердить ключ заказа. Обновите страницу.", 400);
+  const advancedOrder = true;
   if (fundingMethod === "pass" && !isUuid(userPassId)) return errorResponse("Выберите действующий абонемент.", 400);
   if (fundingMethod === "cash" && userPassId !== null) return errorResponse("Некорректный способ оплаты.", 400);
-  if ((fundingMethod === "pass" || serviceIds.length > 0) && !isUuid(requestKey)) {
-    return errorResponse("Не удалось подтвердить ключ заказа. Обновите страницу.", 400);
-  }
-
-  // Денежный сценарий и услуги требуют готовой YooKassa.
-  // Чистое бронирование за абонемент не создаёт денежный платёж.
-  if (!(advancedOrder && fundingMethod === "pass" && serviceIds.length === 0) && !isYooKassaReadyForPayments()) {
-    return errorResponse("Онлайн-бронирование временно недоступно: приём оплаты ещё не подключён.", 503);
-  }
+  // Платёжная готовность проверяется после серверного расчёта скидки:
+  // заказ с итогом 0 ₽ не должен зависеть от настройки YooKassa.
 
   const tokenHash = createHash("sha256").update(sessionToken).digest("hex");
 
@@ -338,11 +357,15 @@ export async function POST(request: NextRequest) {
 
         const existingPassId = existing.user_pass_id ?? null;
         const requestedPassId = isUuid(userPassId) ? userPassId : null;
+        const existingPromoCode = typeof existing.requested_promo_code === "string"
+          ? existing.requested_promo_code.trim().toUpperCase()
+          : "";
 
         if (
           existing.funding_method !== fundingMethod ||
           existingPassId?.toLowerCase() !== requestedPassId?.toLowerCase() ||
-          !sameUuidList(existing.service_ids, serviceIds)
+          !sameUuidList(existing.service_ids, serviceIds) ||
+          existingPromoCode !== normalizedPromoCode
         ) {
           return errorResponse(
             "Ключ предыдущего заказа уже использован с другим способом оплаты, абонементом или набором услуг. Обновите страницу и повторите выбор.",
@@ -353,6 +376,9 @@ export async function POST(request: NextRequest) {
         const normalized = normalizeAdvancedOrder(existing);
         if (!normalized || normalized.bookings.length !== groups.length) {
           return errorResponse("Сервер вернул неполные данные предыдущего заказа.", 503);
+        }
+        if (normalized.next_step === "payment" && !isYooKassaReadyForPayments()) {
+          return errorResponse("Онлайн-оплата временно недоступна. Попробуйте позже.", 503);
         }
 
         const existingStarts = normalized.bookings.map((booking) => Date.parse(booking.start_at)).sort((a, b) => a - b);
@@ -440,6 +466,7 @@ export async function POST(request: NextRequest) {
             p_user_pass_id: isUuid(userPassId) ? userPassId : null,
             p_service_ids: serviceIds,
             p_request_key: requestKey,
+            p_promo_code: promoCode || null,
           }),
           cache: "no-store",
           signal: AbortSignal.timeout(15000),
@@ -458,6 +485,7 @@ export async function POST(request: NextRequest) {
             "Booking request key was reused with a different pass selection",
             "Booking request key was reused with a different service selection",
             "Booking request key was reused for a different slot selection",
+            "DISCOUNT_REQUEST_KEY_REUSED",
           ].includes(rpcMessage);
 
         if (idempotencyConflict) {
@@ -466,6 +494,14 @@ export async function POST(request: NextRequest) {
             409,
           );
         }
+
+        const promoErrors: Record<string, string> = {
+          PROMO_CODE_INVALID: "Промокод не найден, отключён или уже недействителен.",
+          PROMO_CODE_NOT_APPLICABLE: "Промокод не подходит к выбранному заказу или не выполнена минимальная сумма.",
+          PROMO_CODE_LIMIT_REACHED: "Лимит использований этого промокода исчерпан.",
+          PROMO_CODE_USER_LIMIT_REACHED: "Вы уже использовали этот промокод максимально допустимое число раз.",
+        };
+        if (promoErrors[rpcMessage]) return errorResponse(promoErrors[rpcMessage], 400);
 
         console.error(
           "Advanced booking order RPC failed. HTTP status:",
@@ -487,6 +523,21 @@ export async function POST(request: NextRequest) {
       if (!normalized || normalized.bookings.length !== validated.length) {
         return errorResponse("Сервер не подтвердил создание всей группы бронирования.", 503);
       }
+
+      if (normalized.next_step === "payment" && !isYooKassaReadyForPayments()) {
+        try {
+          await supabaseRpc("cancel_unpaid_booking_hold", {
+            p_booking_id: normalized.bookings[0].id,
+            p_user_id: userId,
+          });
+        } catch (cancelError) {
+          console.error("Could not release booking hold while YooKassa is unavailable.", {
+            errorName: cancelError instanceof Error ? cancelError.name : "UnknownError",
+          });
+        }
+        return errorResponse("Онлайн-оплата временно недоступна. Резерв отменён; попробуйте позже.", 503);
+      }
+
       return NextResponse.json(normalized, {
         status: created.state === "confirmed" ? 201 : 201,
         headers: { "Cache-Control": "no-store" },
