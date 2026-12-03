@@ -3474,10 +3474,6 @@ BEGIN
 END;
 $function$;
 
-DECLARE
-    v_actor_role text;
-    v_event_id uuid;
-    v_existing_id uuid;
 BEGIN
     IF p_actor_type NOT IN (
         'user',
