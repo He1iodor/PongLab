@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner } from "@/app/lib/owner-auth";
+import { requirePlatformPermission } from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -74,11 +74,15 @@ async function resolveReview(args: Record<string, unknown>) {
  * Фиксирует результат ручной проверки покупки абонемента.
  *
  * Важно: endpoint НЕ инициирует возврат в YooKassa.
- * При full_refund_confirmed владелец должен предварительно
- * выполнить возврат в кабинете YooKassa.
+ * При full_refund_confirmed возврат должен быть предварительно
+ * выполнен вручную в кабинете YooKassa.
  */
 export async function POST(request: NextRequest) {
-  const access = await requireOwner(request);
+  const access = await requirePlatformPermission(
+    request,
+    "discounts.review",
+  );
+
   if (!access.ok) return access.response;
 
   let body: unknown;
@@ -118,7 +122,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Ограничение соответствует SQL-функции.
   if (
     reviewNote !== undefined &&
     reviewNote !== null &&
@@ -134,7 +137,6 @@ export async function POST(request: NextRequest) {
   let refundAmount: number | null = null;
 
   if (resolution === "full_refund_confirmed") {
-    // SQL-функция принимает идентификатор длиной до 200 символов.
     if (
       typeof providerRefundId !== "string" ||
       providerRefundId.trim().length < 1 ||
