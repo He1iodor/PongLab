@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner } from "@/app/lib/owner-auth";
+import { requireStudioPermission } from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,17 +35,21 @@ function headers(key: string) {
 }
 
 export async function GET(request: NextRequest) {
-  const access = await requireOwner(request);
-  if (!access.ok) return access.response;
-
-  const config = getConfig();
-  if (!config) return errorResponse("Сервис временно недоступен.", 503);
-
   const studioId = request.nextUrl.searchParams.get("studio_id");
 
   if (!studioId || !isUuid(studioId)) {
     return errorResponse("Укажите корректный идентификатор клуба.", 400);
   }
+
+  const access = await requireStudioPermission(
+    request,
+    studioId,
+    "tables.view"
+  );
+  if (!access.ok) return access.response;
+
+  const config = getConfig();
+  if (!config) return errorResponse("Сервис временно недоступен.", 503);
 
   try {
     const url = new URL(`${config.url}/rest/v1/studio_tables`);
@@ -84,12 +88,6 @@ export async function POST(request: NextRequest) {
     return errorResponse("Недопустимый запрос.", 403);
   }
 
-  const access = await requireOwner(request);
-  if (!access.ok) return access.response;
-
-  const config = getConfig();
-  if (!config) return errorResponse("Сервис временно недоступен.", 503);
-
   let body: unknown;
 
   try {
@@ -120,6 +118,16 @@ export async function POST(request: NextRequest) {
       400
     );
   }
+
+  const access = await requireStudioPermission(
+    request,
+    studioId,
+    "tables.manage"
+  );
+  if (!access.ok) return access.response;
+
+  const config = getConfig();
+  if (!config) return errorResponse("Сервис временно недоступен.", 503);
 
   try {
     const studioUrl = new URL(`${config.url}/rest/v1/studios`);
