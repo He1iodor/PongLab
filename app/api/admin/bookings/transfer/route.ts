@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner } from "@/app/lib/owner-auth";
+import { requireAdminIdentity } from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -104,6 +104,7 @@ function apiHeaders(key: string) {
   return {
     apikey: key,
     Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
   };
 }
 
@@ -122,11 +123,12 @@ async function getRows<T>(
   const response = await fetch(target, {
     headers: apiHeaders(key),
     cache: "no-store",
+    signal: AbortSignal.timeout(10000),
   });
 
   if (!response.ok) {
     console.error(
-      `Owner transfer query failed (${table}):`,
+      `Admin transfer query failed (${table}):`,
       response.status,
       await response.text(),
     );
@@ -141,6 +143,48 @@ async function getRows<T>(
   }
 
   return rows as T[];
+}
+
+async function hasStudioPermission(
+  url: string,
+  key: string,
+  userId: string,
+  studioId: string,
+  permissionKey: string,
+): Promise<boolean> {
+  const response = await fetch(
+    `${url}/rest/v1/rpc/has_studio_permission`,
+    {
+      method: "POST",
+      headers: apiHeaders(key),
+      body: JSON.stringify({
+        p_user_id: userId,
+        p_studio_id: studioId,
+        p_permission_key: permissionKey,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    },
+  );
+
+  if (!response.ok) {
+    console.error(
+      "Admin transfer permission check failed:",
+      permissionKey,
+      response.status,
+      await response.text(),
+    );
+
+    throw new Error("Не удалось проверить разрешения клуба.");
+  }
+
+  const result: unknown = await response.json();
+
+  if (typeof result !== "boolean") {
+    throw new Error("Некорректный ответ проверки разрешений.");
+  }
+
+  return result;
 }
 
 function mapRpcError(error: RpcError): {
@@ -245,17 +289,78 @@ function mapRpcError(error: RpcError): {
   };
 }
 
+async function getSourceBooking(
+  url: string,
+  key: string,
+  bookingId: string,
+): Promise<{
+  booking: BookingRow;
+  sourceTable: TableRow;
+} | null> {
+  const bookings = await getRows<BookingRow>(
+    url,
+    key,
+    "bookings",
+    {
+      select: "id,table_id,status,start_at,end_at",
+      id: `eq.${bookingId}`,
+      limit: "1",
+    },
+  );
+
+  const booking = bookings[0];
+
+  if (!booking) {
+    return null;
+  }
+
+  const tables = await getRows<TableRow>(
+    url,
+    key,
+    "studio_tables",
+    {
+      select: "id,name,studio_id,is_active",
+      id: `eq.${booking.table_id}`,
+      limit: "1",
+    },
+  );
+
+  const sourceTable = tables[0];
+
+  if (!sourceTable || !isUuid(sourceTable.studio_id)) {
+    return null;
+  }
+
+  return { booking, sourceTable };
+}
+
+async function requireTransferPermission(
+  url: string,
+  key: string,
+  userId: string,
+  studioId: string,
+): Promise<boolean> {
+  return hasStudioPermission(
+    url,
+    key,
+    userId,
+    studioId,
+    "bookings.transfer",
+  );
+}
+
 /**
  * GET /api/admin/bookings/transfer?booking_id=UUID
  *
  * Возвращает активные столы исходного клуба.
+ * Требует bookings.transfer для исходного клуба.
  * Перенос между клубами не допускается.
  *
  * Занятость проверяется повторно в SQL-функции
  * непосредственно при выполнении переноса.
  */
 export async function GET(request: NextRequest) {
-  const access = await requireOwner(request);
+  const access = await requireAdminIdentity(request);
 
   if (!access.ok) {
     return access.response;
@@ -274,22 +379,17 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const bookings = await getRows<BookingRow>(
+    const source = await getSourceBooking(
       config.url,
       config.key,
-      "bookings",
-      {
-        select: "id,table_id,status,start_at,end_at",
-        id: `eq.${bookingId}`,
-        limit: "1",
-      },
+      bookingId,
     );
 
-    const booking = bookings[0];
-
-    if (!booking) {
-      return errorResponse("Бронирование не найдено.", 404);
+    if (!source) {
+      return errorResponse("Бронирование или клуб не найдены.", 404);
     }
+
+    const { booking, sourceTable } = source;
 
     if (
       !["pending_payment", "confirmed"].includes(booking.status)
@@ -300,23 +400,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const sourceTables = await getRows<TableRow>(
+    const permitted = await requireTransferPermission(
       config.url,
       config.key,
-      "studio_tables",
-      {
-        select: "id,name,studio_id,is_active",
-        id: `eq.${booking.table_id}`,
-        limit: "1",
-      },
+      access.userId,
+      sourceTable.studio_id,
     );
 
-    const sourceTable = sourceTables[0];
-
-    if (!sourceTable) {
+    if (!permitted) {
       return errorResponse(
-        "Не удалось определить клуб текущего стола.",
-        404,
+        "У вас нет разрешения переносить бронирования этого клуба.",
+        403,
       );
     }
 
@@ -375,7 +469,7 @@ export async function GET(request: NextRequest) {
       },
     );
   } catch (error) {
-    console.error("Owner transfer GET error:", error);
+    console.error("Admin transfer GET error:", error);
 
     return errorResponse(
       "Не удалось загрузить данные для переноса.",
@@ -387,7 +481,8 @@ export async function GET(request: NextRequest) {
 /**
  * POST /api/admin/bookings/transfer
  *
- * Перенос бронирования владельцем.
+ * Перенос бронирования.
+ * Требует bookings.transfer для исходного клуба.
  *
  * target_table_id:
  * - UUID — выбрать конкретный стол;
@@ -403,7 +498,7 @@ export async function POST(request: NextRequest) {
     return errorResponse("Недопустимый запрос.", 403);
   }
 
-  const access = await requireOwner(request);
+  const access = await requireAdminIdentity(request);
 
   if (!access.ok) {
     return access.response;
@@ -462,13 +557,47 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const source = await getSourceBooking(
+      config.url,
+      config.key,
+      data.booking_id,
+    );
+
+    if (!source) {
+      return errorResponse("Бронирование или клуб не найдены.", 404);
+    }
+
+    const { booking, sourceTable } = source;
+
+    if (
+      !["pending_payment", "confirmed"].includes(booking.status)
+    ) {
+      return errorResponse(
+        "Переносить можно только активное бронирование.",
+        409,
+      );
+    }
+
+    const permitted = await requireTransferPermission(
+      config.url,
+      config.key,
+      access.userId,
+      sourceTable.studio_id,
+    );
+
+    if (!permitted) {
+      return errorResponse(
+        "У вас нет разрешения переносить бронирования этого клуба.",
+        403,
+      );
+    }
+
     const response = await fetch(
       `${config.url}/rest/v1/rpc/owner_transfer_booking`,
       {
         method: "POST",
         headers: {
           ...apiHeaders(config.key),
-          "Content-Type": "application/json",
           Accept: "application/json",
         },
         body: JSON.stringify({
@@ -479,6 +608,7 @@ export async function POST(request: NextRequest) {
           p_idempotency_key: data.idempotency_key.trim(),
         }),
         cache: "no-store",
+        signal: AbortSignal.timeout(20000),
       },
     );
 
@@ -550,7 +680,7 @@ export async function POST(request: NextRequest) {
       },
     );
   } catch (error) {
-    console.error("Owner transfer API error:", error);
+    console.error("Admin transfer API error:", error);
 
     return errorResponse(
       "Не удалось выполнить перенос. Повторите попытку позже.",
