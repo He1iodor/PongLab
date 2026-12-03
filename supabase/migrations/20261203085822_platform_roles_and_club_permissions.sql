@@ -3295,6 +3295,7 @@ $function$;
 -- Never pass a client-supplied actor ID without validation.
 -- ============================================================
 
+
 CREATE OR REPLACE FUNCTION public.append_audit_event(
     p_actor_type text,
     p_actor_user_id uuid,
@@ -3317,6 +3318,162 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $function$
+DECLARE
+    v_actor_role text;
+    v_event_id uuid;
+BEGIN
+    IF p_actor_type NOT IN (
+        'user',
+        'system',
+        'device',
+        'external_provider'
+    ) THEN
+        RAISE EXCEPTION
+            'Unsupported actor type';
+    END IF;
+
+    IF p_result NOT IN (
+        'success',
+        'failure',
+        'rejected',
+        'pending'
+    ) THEN
+        RAISE EXCEPTION
+            'Unsupported audit result';
+    END IF;
+
+    IF p_action_category IS NULL
+       OR char_length(p_action_category) NOT BETWEEN 1 AND 100
+       OR p_action IS NULL
+       OR char_length(p_action) NOT BETWEEN 1 AND 160
+       OR p_object_type IS NULL
+       OR char_length(p_object_type) NOT BETWEEN 1 AND 120
+    THEN
+        RAISE EXCEPTION
+            'Invalid audit event category, action or object type';
+    END IF;
+
+    IF p_actor_type = 'user' THEN
+        IF p_actor_user_id IS NULL THEN
+            RAISE EXCEPTION
+                'User actor requires actor_user_id';
+        END IF;
+
+        IF NOT EXISTS (
+            SELECT 1
+              FROM public.users u
+             WHERE u.id = p_actor_user_id
+        ) THEN
+            RAISE EXCEPTION
+                'Audit actor does not exist';
+        END IF;
+
+        IF public.is_platform_super_owner(p_actor_user_id) THEN
+            v_actor_role := 'super_owner';
+
+        ELSIF p_studio_id IS NOT NULL
+          AND EXISTS (
+              SELECT 1
+                FROM public.staff_studio_access msa
+               WHERE msa.user_id = p_actor_user_id
+                 AND msa.studio_id = p_studio_id
+                 AND msa.membership_type = 'club_owner'
+                 AND msa.status = 'active'
+          )
+        THEN
+            v_actor_role := 'club_owner';
+
+        ELSIF p_studio_id IS NOT NULL
+          AND EXISTS (
+              SELECT 1
+                FROM public.staff_studio_access msa
+               WHERE msa.user_id = p_actor_user_id
+                 AND msa.studio_id = p_studio_id
+                 AND msa.membership_type = 'staff'
+                 AND msa.status = 'active'
+          )
+        THEN
+            v_actor_role := 'staff';
+
+        ELSE
+            SELECT
+                CASE
+                    WHEN u.role = 'customer' THEN 'customer'
+                    ELSE 'staff'
+                END
+            INTO v_actor_role
+            FROM public.users u
+            WHERE u.id = p_actor_user_id;
+        END IF;
+
+    ELSE
+        v_actor_role := CASE
+            WHEN p_actor_type = 'system' THEN 'system'
+            ELSE NULL
+        END;
+    END IF;
+
+    INSERT INTO public.audit_events (
+        actor_type,
+        actor_user_id,
+        actor_role,
+        studio_id,
+        action_category,
+        action,
+        object_type,
+        object_id,
+        request_id,
+        operation_id,
+        before_state,
+        after_state,
+        reason,
+        result,
+        metadata,
+        idempotency_key
+    )
+    VALUES (
+        p_actor_type,
+        p_actor_user_id,
+        v_actor_role,
+        p_studio_id,
+        p_action_category,
+        p_action,
+        p_object_type,
+        p_object_id,
+        p_request_id,
+        p_operation_id,
+        p_before_state,
+        p_after_state,
+        p_reason,
+        p_result,
+        COALESCE(p_metadata, '{}'::jsonb),
+        p_idempotency_key
+    )
+    ON CONFLICT (idempotency_key)
+        WHERE idempotency_key IS NOT NULL
+    DO NOTHING
+    RETURNING id INTO v_event_id;
+
+    IF v_event_id IS NOT NULL THEN
+        RETURN v_event_id;
+    END IF;
+
+    IF p_idempotency_key IS NOT NULL THEN
+        SELECT ae.id
+          INTO v_event_id
+          FROM public.audit_events ae
+         WHERE ae.idempotency_key = p_idempotency_key;
+
+        IF v_event_id IS NOT NULL THEN
+            RETURN v_event_id;
+        END IF;
+    END IF;
+
+    RAISE EXCEPTION
+        'Failed to append audit event';
+END;
+$function$;
+
 DECLARE
     v_actor_role text;
     v_event_id uuid;
