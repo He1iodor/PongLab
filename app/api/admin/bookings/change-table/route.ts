@@ -1,6 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner } from "@/app/lib/owner-auth";
+import { requireAdminIdentity } from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -73,6 +73,7 @@ function apiHeaders(key: string) {
   return {
     apikey: key,
     Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
   };
 }
 
@@ -95,6 +96,7 @@ async function getRows<T>(
   const response = await fetch(target, {
     headers: apiHeaders(key),
     cache: "no-store",
+    signal: AbortSignal.timeout(10000),
   });
 
   if (!response.ok) {
@@ -114,6 +116,63 @@ async function getRows<T>(
   }
 
   return rows as T[];
+}
+
+async function hasStudioPermission(
+  url: string,
+  key: string,
+  userId: string,
+  studioId: string,
+  permissionKey: string,
+): Promise<boolean> {
+  const response = await fetch(
+    `${url}/rest/v1/rpc/has_studio_permission`,
+    {
+      method: "POST",
+      headers: apiHeaders(key),
+      body: JSON.stringify({
+        p_user_id: userId,
+        p_studio_id: studioId,
+        p_permission_key: permissionKey,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    },
+  );
+
+  if (!response.ok) {
+    console.error(
+      "Change-table permission check failed:",
+      permissionKey,
+      response.status,
+      await response.text(),
+    );
+
+    throw new Error("Не удалось проверить разрешения клуба.");
+  }
+
+  const result: unknown = await response.json();
+
+  if (typeof result !== "boolean") {
+    throw new Error("Некорректный ответ проверки разрешений.");
+  }
+
+  return result;
+}
+
+async function requireChangeTablePermission(
+  url: string,
+  key: string,
+  userId: string,
+  studioId: string,
+): Promise<boolean> {
+  return hasStudioPermission(
+    url,
+    key,
+    userId,
+    studioId,
+    "bookings.change_table",
+  );
 }
 
 function mapRpcError(error: RpcError): {
@@ -204,11 +263,12 @@ function mapRpcError(error: RpcError): {
  * GET /api/admin/bookings/change-table?booking_id=UUID
  *
  * Возвращает столы только того клуба, в котором находится бронь.
+ * Требует bookings.change_table для исходного клуба.
  * Занятые на это время столы не предлагаются.
  * Никаких изменений в базе не выполняет.
  */
 export async function GET(request: NextRequest) {
-  const access = await requireOwner(request);
+  const access = await requireAdminIdentity(request);
 
   if (!access.ok) {
     return access.response;
@@ -266,10 +326,24 @@ export async function GET(request: NextRequest) {
 
     const sourceTable = sourceTables[0];
 
-    if (!sourceTable) {
+    if (!sourceTable || !isUuid(sourceTable.studio_id)) {
       return errorResponse(
         "Не удалось определить клуб текущего стола.",
         404,
+      );
+    }
+
+    const permitted = await requireChangeTablePermission(
+      config.url,
+      config.key,
+      access.userId,
+      sourceTable.studio_id,
+    );
+
+    if (!permitted) {
+      return errorResponse(
+        "У вас нет разрешения изменять столы бронирований этого клуба.",
+        403,
       );
     }
 
@@ -350,7 +424,8 @@ export async function GET(request: NextRequest) {
 /**
  * POST /api/admin/bookings/change-table
  *
- * Ручная смена стола владельцем.
+ * Ручная смена стола.
+ * Требует bookings.change_table для исходного клуба.
  * Дата, время, стоимость и платёжные данные не изменяются.
  */
 export async function POST(request: NextRequest) {
@@ -360,7 +435,7 @@ export async function POST(request: NextRequest) {
     return errorResponse("Недопустимый запрос.", 403);
   }
 
-  const access = await requireOwner(request);
+  const access = await requireAdminIdentity(request);
 
   if (!access.ok) {
     return access.response;
@@ -403,13 +478,72 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const bookings = await getRows<BookingRow>(
+      config.url,
+      config.key,
+      "bookings",
+      {
+        select: "id,table_id,start_at,end_at,status",
+        id: `eq.${data.booking_id}`,
+        limit: "1",
+      },
+    );
+
+    const booking = bookings[0];
+
+    if (!booking) {
+      return errorResponse("Бронирование не найдено.", 404);
+    }
+
+    if (
+      !["pending_payment", "confirmed"].includes(booking.status)
+    ) {
+      return errorResponse(
+        "Изменять стол можно только у активного бронирования.",
+        409,
+      );
+    }
+
+    const sourceTables = await getRows<TableRow>(
+      config.url,
+      config.key,
+      "studio_tables",
+      {
+        select: "id,name,studio_id,is_active",
+        id: `eq.${booking.table_id}`,
+        limit: "1",
+      },
+    );
+
+    const sourceTable = sourceTables[0];
+
+    if (!sourceTable || !isUuid(sourceTable.studio_id)) {
+      return errorResponse(
+        "Не удалось определить клуб текущего стола.",
+        404,
+      );
+    }
+
+    const permitted = await requireChangeTablePermission(
+      config.url,
+      config.key,
+      access.userId,
+      sourceTable.studio_id,
+    );
+
+    if (!permitted) {
+      return errorResponse(
+        "У вас нет разрешения изменять столы бронирований этого клуба.",
+        403,
+      );
+    }
+
     const response = await fetch(
       `${config.url}/rest/v1/rpc/owner_change_booking_table`,
       {
         method: "POST",
         headers: {
           ...apiHeaders(config.key),
-          "Content-Type": "application/json",
           Accept: "application/json",
         },
         body: JSON.stringify({
@@ -419,6 +553,7 @@ export async function POST(request: NextRequest) {
           p_idempotency_key: data.idempotency_key.trim(),
         }),
         cache: "no-store",
+        signal: AbortSignal.timeout(15000),
       },
     );
 
