@@ -1,7 +1,10 @@
+
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
+
+type AdminRole = "super_owner" | "club_owner" | "staff";
 
 type Profile = {
   id: string;
@@ -10,13 +13,24 @@ type Profile = {
   createdAt: string;
 };
 
+type AdminAccess = {
+  available: boolean;
+  role: AdminRole | null;
+  isSuperOwner: boolean;
+  memberships: {
+    studio_id: string;
+    membership_type: "club_owner" | "staff";
+    status: "active";
+  }[];
+};
+
 type Screen =
   | "loading"
   | "login-required"
   | "forbidden"
   | "password"
-  | "checking"
   | "dashboard"
+  | "club-owner-dashboard"
   | "staff-dashboard"
   | "error";
 
@@ -79,6 +93,7 @@ const dashboardItems: {
 export default function AdminPage() {
   const [screen, setScreen] = useState<Screen>("loading");
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [adminAccess, setAdminAccess] = useState<AdminAccess | null>(null);
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -106,6 +121,9 @@ export default function AdminPage() {
         const currentProfile = profileData.profile as
           | Profile
           | undefined;
+        const currentAdminAccess = profileData.adminAccess as
+          | AdminAccess
+          | undefined;
 
         if (!currentProfile) {
           throw new Error("Профиль не найден.");
@@ -115,6 +133,55 @@ export default function AdminPage() {
 
         setProfile(currentProfile);
 
+        if (
+          currentAdminAccess &&
+          currentAdminAccess.available === true
+        ) {
+          setAdminAccess(currentAdminAccess);
+
+          switch (currentAdminAccess.role) {
+            case "super_owner": {
+              const statusResponse = await fetch(
+                "/api/admin/owner-status",
+                {
+                  cache: "no-store",
+                  credentials: "same-origin",
+                },
+              );
+
+              if (cancelled) return;
+
+              if (statusResponse.ok) {
+                setScreen("dashboard");
+                return;
+              }
+
+              if (statusResponse.status === 401) {
+                setScreen("password");
+                return;
+              }
+
+              throw new Error(
+                "Не удалось проверить доступ владельца платформы.",
+              );
+            }
+
+            case "club_owner":
+              setScreen("club-owner-dashboard");
+              return;
+
+            case "staff":
+              setScreen("staff-dashboard");
+              return;
+
+            default:
+              setScreen("forbidden");
+              return;
+          }
+        }
+
+        // Совместимость со старой системой до активации
+        // новой схемы ролей в Supabase.
         if (currentProfile.role === "staff") {
           setScreen("staff-dashboard");
           return;
@@ -221,10 +288,7 @@ export default function AdminPage() {
     }
   }
 
-  function renderPanel(
-    title: string,
-    description: string,
-  ) {
+  function renderPanel(title: string, description: string) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#0b0914] px-5 py-12 text-white">
         <section className="w-full max-w-md rounded-3xl border border-white/10 bg-[#151121] p-7 shadow-2xl sm:p-9">
@@ -263,7 +327,7 @@ export default function AdminPage() {
     );
   }
 
-  if (screen === "loading" || screen === "checking") {
+  if (screen === "loading") {
     return renderPanel(
       "Проверяем доступ",
       "Проверяем сессию и права пользователя. Это может занять несколько секунд.",
@@ -280,7 +344,7 @@ export default function AdminPage() {
   if (screen === "forbidden") {
     return renderPanel(
       "Нет доступа",
-      "Эта страница доступна только владельцу и назначенным сотрудникам.",
+      "У пользователя нет активных административных прав. Обратитесь к владельцу платформы.",
     );
   }
 
@@ -307,12 +371,12 @@ export default function AdminPage() {
           </div>
 
           <h1 className="mt-6 text-2xl font-semibold">
-            Панель владельца
+            Панель владельца платформы
           </h1>
 
           <p className="mt-3 text-sm leading-6 text-white/65">
-            Номер подтверждён. Введите дополнительный пароль для
-            получения доступа к управлению студией.
+            Номер подтверждён. Введите дополнительный пароль
+            для получения доступа к управлению платформой.
           </p>
 
           {profile && (
@@ -334,7 +398,7 @@ export default function AdminPage() {
               htmlFor="owner-password"
               className="block text-sm text-white/80"
             >
-              Пароль владельца
+              Пароль владельца платформы
             </label>
 
             <input
@@ -373,6 +437,91 @@ export default function AdminPage() {
           <Link
             href="/"
             className="mt-5 inline-block text-sm text-white/50 transition hover:text-white"
+          >
+            Вернуться на сайт
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
+  if (screen === "club-owner-dashboard") {
+    const clubCount = adminAccess?.memberships.filter(
+      (membership) =>
+        membership.membership_type === "club_owner" &&
+        membership.status === "active",
+    ).length ?? 0;
+
+    return (
+      <main className="min-h-screen bg-[#0b0914] px-5 py-8 text-white sm:px-8">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
+          <div>
+            <Link
+              href="/"
+              className="text-sm font-semibold tracking-[0.22em] text-violet-300"
+            >
+              PONGLAB
+            </Link>
+
+            <h1 className="mt-3 text-2xl font-semibold">
+              Панель владельца клуба
+            </h1>
+
+            <p className="mt-1 text-sm text-white/50">
+              {profile
+                ? `Аккаунт: ${profile.phone}`
+                : "Клубная административная панель"}
+            </p>
+          </div>
+
+          <span className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1.5 text-xs text-emerald-200">
+            Телефон подтверждён
+          </span>
+        </header>
+
+        <section className="mt-8 max-w-3xl">
+          <h2 className="text-lg font-semibold">
+            Управление клубами
+          </h2>
+
+          <p className="mt-2 text-sm leading-6 text-white/60">
+            У вас есть права владельца назначенных клубов.
+            Доступ к операциям платформы и другим клубам
+            не предоставляется.
+          </p>
+
+          <div className="mt-6 rounded-2xl border border-white/10 bg-[#151121] p-5">
+            <h3 className="font-semibold">
+              Активные клубы
+            </h3>
+
+            <p className="mt-2 text-3xl font-semibold text-violet-300">
+              {clubCount}
+            </p>
+
+            <p className="mt-2 text-sm leading-6 text-white/55">
+              Количество клубов, в которых у вас есть роль
+              владельца.
+            </p>
+          </div>
+
+          <div className="mt-4 rounded-2xl border border-white/10 bg-[#151121] p-5">
+            <h3 className="font-semibold">
+              Подключение рабочих разделов
+            </h3>
+
+            <p className="mt-2 text-sm leading-6 text-white/55">
+              Бронирования, расписание, цены, сотрудники и
+              другие операции будут подключаться отдельно.
+              Каждый раздел получит собственную серверную
+              проверку разрешений. До этого момента панель
+              не выполняет операций изменения данных.
+            </p>
+          </div>
+
+          <Link
+            href="/"
+            className="mt-6 inline-flex rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#151121] transition hover:bg-violet-100"
           >
             Вернуться на сайт
           </Link>
@@ -460,11 +609,11 @@ export default function AdminPage() {
           </h1>
 
           <p className="mt-1 text-sm text-white/50">
-            Владелец студии
+            Владелец платформы
           </p>
         </div>
 
-                <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Link
             href="/"
             className="inline-flex items-center justify-center rounded-xl border border-white/15 px-4 py-2.5 text-sm font-medium text-white/80 transition hover:border-violet-300/40 hover:bg-white/5 hover:text-white"
@@ -485,7 +634,7 @@ export default function AdminPage() {
 
         <p className="mt-2 max-w-2xl text-sm leading-6 text-white/60">
           Здесь собраны основные настройки и рабочие разделы
-          управления студией.
+          управления платформой.
         </p>
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
