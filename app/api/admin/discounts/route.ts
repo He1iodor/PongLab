@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner } from "@/app/lib/owner-auth";
+import { requirePlatformPermission } from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -99,12 +99,30 @@ function inFilter(ids: string[]) {
 /**
  * GET /api/admin/discounts
  *
- * Загружает кампании, области действия, коды и случаи,
- * ожидающие ручной проверки.
+ * Загружает сетевые кампании, области действия, коды
+ * и случаи, ожидающие ручной проверки.
+ *
+ * Данные относятся ко всей платформе, поэтому необходимы
+ * оба платформенных разрешения.
  */
 export async function GET(request: NextRequest) {
-  const access = await requireOwner(request);
-  if (!access.ok) return access.response;
+  const campaignAccess = await requirePlatformPermission(
+    request,
+    "discounts.network.manage",
+  );
+
+  if (!campaignAccess.ok) {
+    return campaignAccess.response;
+  }
+
+  const reviewAccess = await requirePlatformPermission(
+    request,
+    "discounts.review",
+  );
+
+  if (!reviewAccess.ok) {
+    return reviewAccess.response;
+  }
 
   try {
     const [
@@ -159,12 +177,15 @@ export async function GET(request: NextRequest) {
     const campaignScopes = scopes.filter((item) =>
       campaignIds.has(String(item.campaign_id)),
     );
+
     const campaignCodes = codes.filter((item) =>
       campaignIds.has(String(item.campaign_id)),
     );
 
     const reviewIds = reviews.map((item) => String(item.id));
-    const userIds = [...new Set(reviews.map((item) => String(item.user_id)))];
+    const userIds = [
+      ...new Set(reviews.map((item) => String(item.user_id))),
+    ];
     const reviewCampaignIds = [
       ...new Set(reviews.map((item) => String(item.campaign_id))),
     ];
@@ -198,6 +219,7 @@ export async function GET(request: NextRequest) {
     const userById = new Map(
       reviewUsers.map((user) => [String(user.id), user]),
     );
+
     const campaignById = new Map(
       reviewCampaigns.map((campaign) => [
         String(campaign.id),
@@ -208,8 +230,6 @@ export async function GET(request: NextRequest) {
     const enrichedReviews = reviews.map((review) => ({
       ...review,
 
-      // Имена полей интерфейса сохраняются совместимыми
-      // с фактической схемой discount_redemptions.
       requested_code_snapshot:
         review.requested_promo_code_snapshot ?? null,
       applied_code_snapshot:
@@ -237,6 +257,7 @@ export async function GET(request: NextRequest) {
     console.error("[admin-discounts] GET failed", {
       errorName: error instanceof Error ? error.name : "UnknownError",
     });
+
     return response(
       { error: "Не удалось загрузить настройки скидок и промокодов." },
       503,
@@ -263,6 +284,7 @@ export async function PATCH(request: NextRequest) {
 
   try {
     const body: unknown = await request.clone().json();
+
     if (
       body &&
       typeof body === "object" &&
@@ -276,7 +298,10 @@ export async function PATCH(request: NextRequest) {
   }
 
   if (!campaignId) {
-    return response({ error: "Не указана кампания для изменения." }, 400);
+    return response(
+      { error: "Не указана кампания для изменения." },
+      400,
+    );
   }
 
   return saveCampaign(request, campaignId);
@@ -286,10 +311,17 @@ async function saveCampaign(
   request: NextRequest,
   campaignId: string | null,
 ) {
-  const access = await requireOwner(request);
-  if (!access.ok) return access.response;
+  const access = await requirePlatformPermission(
+    request,
+    "discounts.network.manage",
+  );
+
+  if (!access.ok) {
+    return access.response;
+  }
 
   let body: unknown;
+
   try {
     body = await request.json();
   } catch {
