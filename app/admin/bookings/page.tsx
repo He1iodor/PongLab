@@ -1,5 +1,6 @@
 
 "use client";
+
 import {
   useCallback,
   useEffect,
@@ -8,6 +9,7 @@ import {
 } from "react";
 import Link from "next/link";
 import OwnerBookingTransfer from "./OwnerBookingTransfer";
+
 type Club = {
   id: string;
   name: string;
@@ -32,8 +34,10 @@ type Booking = {
   status: string;
   effective_status: string;
 
-  payment_status: string;
-  price_rub: number;
+  payment_status: string | null;
+  price_rub: number | null;
+  financial_data_visible: boolean;
+  payment_status_visible: boolean;
 
   payment_provider: string | null;
   hold_expires_at: string | null;
@@ -810,21 +814,34 @@ export default function AdminBookingsPage() {
                       Телефон клиента
                     </p>
                     <p className="mt-1 text-sm font-medium">
-                      {booking.client_phone || "Телефон не найден"}
+                      {booking.client_phone || "Нет разрешения на просмотр"}
                     </p>
                   </div>
 
-                  <div>
-                    <p className="text-xs text-white/40">
-                      Стоимость
-                    </p>
-                    <p className="mt-1 text-sm font-medium">
-                      {formatRubles(booking.price_rub)}
-                    </p>
-                    <p className="mt-1 text-xs text-white/40">
-                      {paymentLabel(booking.payment_status)}
-                    </p>
-                  </div>
+                  {(booking.financial_data_visible ||
+                    booking.payment_status_visible) && (
+                    <div>
+                      <p className="text-xs text-white/40">
+                        Платёжная информация
+                      </p>
+
+                      {booking.financial_data_visible && (
+                        <p className="mt-1 text-sm font-medium">
+                          {booking.price_rub !== null
+                            ? formatRubles(booking.price_rub)
+                            : "Стоимость недоступна"}
+                        </p>
+                      )}
+
+                      {booking.payment_status_visible && (
+                        <p className="mt-1 text-xs text-white/40">
+                          {booking.payment_status
+                            ? paymentLabel(booking.payment_status)
+                            : "Статус оплаты недоступен"}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   <div>
                     <p className="text-xs text-white/40">
@@ -982,11 +999,13 @@ export default function AdminBookingsPage() {
                     )}
                   </div>
                 )}
+
                 <OwnerBookingTransfer
                   bookingId={booking.id}
                   effectiveStatus={booking.effective_status}
                   onComplete={() => void loadBookings()}
                 />
+
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
                   <p className="text-xs text-white/35">
                     ID: {booking.id}
