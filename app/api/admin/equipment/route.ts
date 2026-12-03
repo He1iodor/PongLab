@@ -1,7 +1,10 @@
-
 import { randomBytes, createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner } from "@/app/lib/owner-auth";
+import {
+  requireAdminIdentity,
+  requireStudioPermission,
+  requirePlatformPermission,
+} from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,13 +40,16 @@ function errorResponse(message: string, status: number) {
 function getConfig() {
   const url = process.env.SUPABASE_URL?.replace(/\/+$/, "");
   const key = process.env.SUPABASE_SECRET_KEY;
+
   return url && key ? { url, key } : null;
 }
 
 function isUuid(value: unknown): value is string {
   return (
     typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      value,
+    )
   );
 }
 
@@ -66,20 +72,21 @@ async function readRows<T>(
     target.searchParams.set(name, value);
   }
 
-  const response = await fetch(target, {
+  const result = await fetch(target, {
     headers: apiHeaders(key),
     cache: "no-store",
+    signal: AbortSignal.timeout(10000),
   });
 
-  if (!response.ok) {
+  if (!result.ok) {
     console.error(
       `Equipment query failed (${table}):`,
-      response.status,
+      result.status,
     );
     throw new Error("Не удалось загрузить данные оборудования.");
   }
 
-  const rows: unknown = await response.json();
+  const rows: unknown = await result.json();
 
   if (!Array.isArray(rows)) {
     throw new Error("Некорректный ответ базы данных.");
@@ -89,41 +96,76 @@ async function readRows<T>(
 }
 
 export async function GET(request: NextRequest) {
-  const access = await requireOwner(request);
-  if (!access.ok) return access.response;
+  const identity = await requireAdminIdentity(request);
+
+  if (!identity.ok) {
+    return identity.response;
+  }
 
   const config = getConfig();
+
   if (!config) {
     return errorResponse("Сервис временно недоступен.", 503);
   }
 
   try {
-    const [devices, studios] = await Promise.all([
-      readRows<DeviceRow>(
-        config.url,
-        config.key,
-        "access_devices",
+    const studios = await readRows<StudioRow>(
+      config.url,
+      config.key,
+      "studios",
+      {
+        select: "id,name,is_active",
+        order: "name.asc",
+        limit: "1000",
+      },
+    );
+
+    const permittedStudios: StudioRow[] = [];
+
+    for (const studio of studios) {
+      const access = await requireStudioPermission(
+        request,
+        studio.id,
+        "equipment.view",
+      );
+
+      if (!access.ok) {
+        if (access.response.status === 403) {
+          continue;
+        }
+
+        return access.response;
+      }
+
+      permittedStudios.push(studio);
+    }
+
+    if (permittedStudios.length === 0) {
+      return NextResponse.json(
+        { devices: [], studios: [] },
         {
-          select:
-            "id,studio_id,name,device_code,status,door_state,last_seen_at,firmware_version,created_at",
-          order: "created_at.desc",
-          limit: "500",
+          headers: { "Cache-Control": "no-store" },
         },
-      ),
-      readRows<StudioRow>(
-        config.url,
-        config.key,
-        "studios",
-        {
-          select: "id,name,is_active",
-          order: "name.asc",
-          limit: "1000",
-        },
-      ),
-    ]);
+      );
+    }
+
+    const studioIds = permittedStudios.map((studio) => studio.id);
+
+    const devices = await readRows<DeviceRow>(
+      config.url,
+      config.key,
+      "access_devices",
+      {
+        select:
+          "id,studio_id,name,device_code,status,door_state,last_seen_at,firmware_version,created_at",
+        studio_id: `in.(${studioIds.join(",")})`,
+        order: "created_at.desc",
+        limit: "500",
+      },
+    );
 
     const studioMap = new Map(
-      studios.map((studio) => [studio.id, studio]),
+      permittedStudios.map((studio) => [studio.id, studio]),
     );
 
     const result = devices.map((device) => ({
@@ -135,7 +177,10 @@ export async function GET(request: NextRequest) {
     }));
 
     return NextResponse.json(
-      { devices: result, studios },
+      {
+        devices: result,
+        studios: permittedStudios,
+      },
       {
         headers: { "Cache-Control": "no-store" },
       },
@@ -153,10 +198,14 @@ export async function POST(request: NextRequest) {
     return errorResponse("Недопустимый запрос.", 403);
   }
 
-  const access = await requireOwner(request);
-  if (!access.ok) return access.response;
+  const identity = await requireAdminIdentity(request);
+
+  if (!identity.ok) {
+    return identity.response;
+  }
 
   const config = getConfig();
+
   if (!config) {
     return errorResponse("Сервис временно недоступен.", 503);
   }
@@ -180,6 +229,15 @@ export async function POST(request: NextRequest) {
       return errorResponse("Укажите корректное устройство.", 400);
     }
 
+    const permission = await requirePlatformPermission(
+      request,
+      "equipment.disable",
+    );
+
+    if (!permission.ok) {
+      return permission.response;
+    }
+
     try {
       const target = new URL(
         `${config.url}/rest/v1/access_devices`,
@@ -188,7 +246,7 @@ export async function POST(request: NextRequest) {
       target.searchParams.set("id", `eq.${data.device_id}`);
       target.searchParams.set("status", "eq.active");
 
-      const response = await fetch(target, {
+      const result = await fetch(target, {
         method: "PATCH",
         headers: {
           ...apiHeaders(config.key),
@@ -200,20 +258,22 @@ export async function POST(request: NextRequest) {
           updated_at: new Date().toISOString(),
         }),
         cache: "no-store",
+        signal: AbortSignal.timeout(10000),
       });
 
-      if (!response.ok) {
+      if (!result.ok) {
         console.error(
           "Disable device failed:",
-          response.status,
+          result.status,
         );
+
         return errorResponse(
           "Не удалось отключить устройство.",
           503,
         );
       }
 
-      const rows: unknown = await response.json();
+      const rows: unknown = await result.json();
 
       if (!Array.isArray(rows) || rows.length === 0) {
         return errorResponse(
@@ -230,6 +290,7 @@ export async function POST(request: NextRequest) {
       );
     } catch {
       console.error("Disable device operation failed.");
+
       return errorResponse(
         "Не удалось отключить устройство.",
         503,
@@ -255,6 +316,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const permission = await requireStudioPermission(
+    request,
+    studioId,
+    "equipment.register",
+  );
+
+  if (!permission.ok) {
+    return permission.response;
+  }
+
   try {
     const studios = await readRows<StudioRow>(
       config.url,
@@ -275,8 +346,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Secret is shown only in the creation response.
-    // Only its SHA-256 hash is stored.
+    // Секрет показывается только в ответе регистрации.
+    // В базе сохраняется только SHA-256 хеш.
     const deviceToken = randomBytes(32).toString("base64url");
 
     const tokenHash = createHash("sha256")
@@ -287,7 +358,7 @@ export async function POST(request: NextRequest) {
       .toString("hex")
       .toUpperCase();
 
-    const response = await fetch(
+    const result = await fetch(
       `${config.url}/rest/v1/access_devices`,
       {
         method: "POST",
@@ -305,21 +376,23 @@ export async function POST(request: NextRequest) {
           door_state: "unknown",
         }),
         cache: "no-store",
+        signal: AbortSignal.timeout(10000),
       },
     );
 
-    if (!response.ok) {
+    if (!result.ok) {
       console.error(
         "Create device failed:",
-        response.status,
+        result.status,
       );
+
       return errorResponse(
         "Не удалось зарегистрировать устройство.",
         503,
       );
     }
 
-    const rows: unknown = await response.json();
+    const rows: unknown = await result.json();
 
     const device = Array.isArray(rows)
       ? (rows[0] as DeviceRow | undefined)
@@ -355,6 +428,7 @@ export async function POST(request: NextRequest) {
     );
   } catch {
     console.error("Create device operation failed.");
+
     return errorResponse(
       "Не удалось зарегистрировать устройство.",
       503,
