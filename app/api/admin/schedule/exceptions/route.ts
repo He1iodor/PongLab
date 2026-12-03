@@ -1,6 +1,6 @@
-
+```typescript
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner } from "@/app/lib/owner-auth";
+import { requireStudioPermission } from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -73,19 +73,23 @@ async function checkStudio(
 }
 
 export async function GET(request: NextRequest) {
-  const access = await requireOwner(request);
+  const studioId = request.nextUrl.searchParams.get("studio_id");
+
+  if (!studioId || !isUuid(studioId)) {
+    return errorResponse("Укажите корректный клуб.", 400);
+  }
+
+  const access = await requireStudioPermission(
+    request,
+    studioId,
+    "schedule.view"
+  );
   if (!access.ok) return access.response;
 
   const config = getConfig();
 
   if (!config) {
     return errorResponse("Сервис временно недоступен.", 503);
-  }
-
-  const studioId = request.nextUrl.searchParams.get("studio_id");
-
-  if (!studioId || !isUuid(studioId)) {
-    return errorResponse("Укажите корректный клуб.", 400);
   }
 
   try {
@@ -217,15 +221,6 @@ export async function POST(request: NextRequest) {
     return errorResponse("Недопустимый запрос.", 403);
   }
 
-  const access = await requireOwner(request);
-  if (!access.ok) return access.response;
-
-  const config = getConfig();
-
-  if (!config) {
-    return errorResponse("Сервис временно недоступен.", 503);
-  }
-
   let body: unknown;
 
   try {
@@ -248,6 +243,19 @@ export async function POST(request: NextRequest) {
 
   if (typeof studioId !== "string" || !isUuid(studioId)) {
     return errorResponse("Выберите клуб.", 400);
+  }
+
+  const access = await requireStudioPermission(
+    request,
+    studioId,
+    "schedule.manage"
+  );
+  if (!access.ok) return access.response;
+
+  const config = getConfig();
+
+  if (!config) {
+    return errorResponse("Сервис временно недоступен.", 503);
   }
 
   if (!validDate(date)) {
@@ -432,9 +440,6 @@ export async function DELETE(request: NextRequest) {
     return errorResponse("Недопустимый запрос.", 403);
   }
 
-  const access = await requireOwner(request);
-  if (!access.ok) return access.response;
-
   const config = getConfig();
 
   if (!config) {
@@ -448,6 +453,50 @@ export async function DELETE(request: NextRequest) {
   }
 
   try {
+    const lookupUrl = new URL(
+      `${config.url}/rest/v1/studio_date_exceptions`
+    );
+    lookupUrl.searchParams.set("select", "studio_id");
+    lookupUrl.searchParams.set("id", `eq.${id}`);
+    lookupUrl.searchParams.set("limit", "1");
+
+    const lookupResponse = await fetch(lookupUrl, {
+      headers: headers(config.key),
+      cache: "no-store",
+    });
+
+    if (!lookupResponse.ok) {
+      console.error(
+        "Exception DELETE lookup failed:",
+        lookupResponse.status,
+        await lookupResponse.text()
+      );
+
+      return errorResponse(
+        "Не удалось проверить исключение.",
+        503
+      );
+    }
+
+    const exceptionRows = await lookupResponse.json();
+    const studioId = Array.isArray(exceptionRows)
+      ? exceptionRows[0]?.studio_id
+      : null;
+
+    if (typeof studioId !== "string" || !isUuid(studioId)) {
+      return errorResponse(
+        "Исключение не найдено.",
+        404
+      );
+    }
+
+    const access = await requireStudioPermission(
+      request,
+      studioId,
+      "schedule.manage"
+    );
+    if (!access.ok) return access.response;
+
     const response = await fetch(
       `${config.url}/rest/v1/rpc/delete_date_exception_atomic`,
       {
@@ -498,3 +547,4 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
+```
