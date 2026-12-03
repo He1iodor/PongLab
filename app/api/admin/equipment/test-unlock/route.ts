@@ -1,6 +1,5 @@
-
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner } from "@/app/lib/owner-auth";
+import { requireStudioPermission } from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,13 +36,6 @@ export async function POST(request: NextRequest) {
 
   if (!origin || origin !== new URL(request.url).origin) {
     return errorResponse("Недопустимый запрос.", 403);
-  }
-
-  // Полная проверка сессии и роли владельца.
-  const owner = await requireOwner(request);
-
-  if (!owner.ok) {
-    return owner.response;
   }
 
   const config = getConfig();
@@ -91,11 +83,12 @@ export async function POST(request: NextRequest) {
     const deviceResponse = await fetch(deviceUrl, {
       headers,
       cache: "no-store",
+      signal: AbortSignal.timeout(10000),
     });
 
     if (!deviceResponse.ok) {
       console.error(
-        "Owner unlock: device lookup failed:",
+        "Admin unlock: device lookup failed:",
         deviceResponse.status,
       );
 
@@ -103,9 +96,7 @@ export async function POST(request: NextRequest) {
     }
 
     const devices: unknown = await deviceResponse.json();
-
-    const device =
-      Array.isArray(devices) ? devices[0] : null;
+    const device = Array.isArray(devices) ? devices[0] : null;
 
     if (
       !device ||
@@ -118,7 +109,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Проверяем, что студия контроллера активна.
+    // 2. Проверяем право ручного открытия именно в клубе контроллера.
+    const access = await requireStudioPermission(
+      request,
+      device.studio_id,
+      "equipment.unlock",
+    );
+
+    if (!access.ok) {
+      return access.response;
+    }
+
+    // 3. Проверяем, что клуб контроллера активен.
     const studioUrl = new URL(
       `${config.url}/rest/v1/studios`,
     );
@@ -131,27 +133,28 @@ export async function POST(request: NextRequest) {
     const studioResponse = await fetch(studioUrl, {
       headers,
       cache: "no-store",
+      signal: AbortSignal.timeout(10000),
     });
 
     if (!studioResponse.ok) {
       console.error(
-        "Owner unlock: studio lookup failed:",
+        "Admin unlock: studio lookup failed:",
         studioResponse.status,
       );
 
-      return errorResponse("Не удалось проверить студию.", 503);
+      return errorResponse("Не удалось проверить клуб.", 503);
     }
 
     const studios: unknown = await studioResponse.json();
 
     if (!Array.isArray(studios) || studios.length === 0) {
       return errorResponse(
-        "Студия контроллера отключена или не найдена.",
+        "Клуб контроллера отключён или не найден.",
         403,
       );
     }
 
-    // 3. Закрываем только уже просроченные команды.
+    // 4. Закрываем только уже просроченные команды.
     const now = new Date();
 
     const expireUrl = new URL(
@@ -182,11 +185,12 @@ export async function POST(request: NextRequest) {
         result: "expired_before_execution",
       }),
       cache: "no-store",
+      signal: AbortSignal.timeout(10000),
     });
 
     if (!expireResponse.ok) {
       console.error(
-        "Owner unlock: expiration failed:",
+        "Admin unlock: expiration failed:",
         expireResponse.status,
       );
 
@@ -196,7 +200,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 4. Создаём отдельную команду владельца.
+    // 5. Создаём отдельную команду ручного открытия.
     // Бронирование и оплата для неё не требуются.
     const expiresAt = new Date(
       now.getTime() + 15_000,
@@ -214,18 +218,19 @@ export async function POST(request: NextRequest) {
           device_id: device.id,
           booking_id: null,
           command_source: "owner",
-          requested_by: owner.userId,
+          requested_by: access.userId,
           command: "unlock",
           status: "pending",
           expires_at: expiresAt,
         }),
         cache: "no-store",
+        signal: AbortSignal.timeout(10000),
       },
     );
 
     if (!insertResponse.ok) {
       console.error(
-        "Owner unlock: command insert failed:",
+        "Admin unlock: command insert failed:",
         insertResponse.status,
       );
 
@@ -243,9 +248,7 @@ export async function POST(request: NextRequest) {
     }
 
     const commands: unknown = await insertResponse.json();
-
-    const command =
-      Array.isArray(commands) ? commands[0] : null;
+    const command = Array.isArray(commands) ? commands[0] : null;
 
     if (!command?.id || !command?.expires_at) {
       return errorResponse(
@@ -270,7 +273,7 @@ export async function POST(request: NextRequest) {
       },
     );
   } catch {
-    console.error("Owner unlock: unexpected server error.");
+    console.error("Admin unlock: unexpected server error.");
 
     return errorResponse(
       "Не удалось отправить команду открытия.",
