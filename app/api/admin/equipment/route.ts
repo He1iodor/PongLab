@@ -1,3 +1,4 @@
+
 import { randomBytes, createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -142,11 +143,71 @@ export async function GET(request: NextRequest) {
 
     if (permittedStudios.length === 0) {
       return NextResponse.json(
-        { devices: [], studios: [] },
+        {
+          devices: [],
+          studios: [],
+          permissions: {
+            can_disable: false,
+          },
+        },
         {
           headers: { "Cache-Control": "no-store" },
         },
       );
+    }
+
+    const studioPermissions = new Map<
+      string,
+      {
+        can_register: boolean;
+        can_unlock: boolean;
+      }
+    >();
+
+    for (const studio of permittedStudios) {
+      const [registerAccess, unlockAccess] = await Promise.all([
+        requireStudioPermission(
+          request,
+          studio.id,
+          "equipment.register",
+        ),
+        requireStudioPermission(
+          request,
+          studio.id,
+          "equipment.unlock",
+        ),
+      ]);
+
+      if (
+        !registerAccess.ok &&
+        registerAccess.response.status !== 403
+      ) {
+        return registerAccess.response;
+      }
+
+      if (
+        !unlockAccess.ok &&
+        unlockAccess.response.status !== 403
+      ) {
+        return unlockAccess.response;
+      }
+
+      studioPermissions.set(studio.id, {
+        can_register: registerAccess.ok,
+        can_unlock: unlockAccess.ok,
+      });
+    }
+
+    const disableAccess = await requirePlatformPermission(
+      request,
+      "equipment.disable",
+    );
+
+    if (
+      !disableAccess.ok &&
+      disableAccess.response.status !== 403
+    ) {
+      return disableAccess.response;
     }
 
     const studioIds = permittedStudios.map((studio) => studio.id);
@@ -168,18 +229,33 @@ export async function GET(request: NextRequest) {
       permittedStudios.map((studio) => [studio.id, studio]),
     );
 
-    const result = devices.map((device) => ({
-      ...device,
-      studio_name:
-        studioMap.get(device.studio_id)?.name ?? "Клуб не найден",
-      studio_is_active:
-        studioMap.get(device.studio_id)?.is_active ?? false,
-    }));
+    const result = devices.map((device) => {
+      const permissions = studioPermissions.get(device.studio_id);
+
+      return {
+        ...device,
+        studio_name:
+          studioMap.get(device.studio_id)?.name ?? "Клуб не найден",
+        studio_is_active:
+          studioMap.get(device.studio_id)?.is_active ?? false,
+        permissions: {
+          can_unlock: permissions?.can_unlock ?? false,
+          can_disable: disableAccess.ok,
+        },
+      };
+    });
 
     return NextResponse.json(
       {
         devices: result,
-        studios: permittedStudios,
+        studios: permittedStudios.map((studio) => ({
+          ...studio,
+          can_register:
+            studioPermissions.get(studio.id)?.can_register ?? false,
+        })),
+        permissions: {
+          can_disable: disableAccess.ok,
+        },
       },
       {
         headers: { "Cache-Control": "no-store" },
