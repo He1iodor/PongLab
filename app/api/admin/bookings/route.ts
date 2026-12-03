@@ -1,6 +1,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireOwner } from "@/app/lib/owner-auth";
+import {
+  requireAdminIdentity,
+} from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,6 +73,7 @@ function apiHeaders(key: string) {
   return {
     apikey: key,
     Authorization: `Bearer ${key}`,
+    "Content-Type": "application/json",
   };
 }
 
@@ -89,6 +92,7 @@ async function getRows<T>(
   const response = await fetch(target, {
     headers: apiHeaders(key),
     cache: "no-store",
+    signal: AbortSignal.timeout(10000),
   });
 
   if (!response.ok) {
@@ -112,18 +116,161 @@ async function getRows<T>(
   return rows as T[];
 }
 
+async function hasStudioPermission(
+  url: string,
+  key: string,
+  userId: string,
+  studioId: string,
+  permissionKey: string,
+): Promise<boolean> {
+  const response = await fetch(
+    `${url}/rest/v1/rpc/has_studio_permission`,
+    {
+      method: "POST",
+      headers: apiHeaders(key),
+      body: JSON.stringify({
+        p_user_id: userId,
+        p_studio_id: studioId,
+        p_permission_key: permissionKey,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    },
+  );
+
+  if (!response.ok) {
+    const details = await response.text();
+
+    console.error(
+      "Admin bookings permission check failed:",
+      permissionKey,
+      response.status,
+      details,
+    );
+
+    throw new Error("Не удалось проверить разрешения клуба.");
+  }
+
+  const result: unknown = await response.json();
+
+  if (typeof result !== "boolean") {
+    throw new Error("Некорректный ответ проверки разрешений.");
+  }
+
+  return result;
+}
+
 function buildInFilter(ids: string[]) {
   return `in.(${ids.join(",")})`;
+}
+
+async function getAllowedStudioIds(
+  url: string,
+  key: string,
+  userId: string,
+  memberships: Array<{ studio_id: string }>,
+): Promise<string[]> {
+  const studioIds = [
+    ...new Set(
+      memberships
+        .map((membership) => membership.studio_id)
+        .filter(isUuid),
+    ),
+  ];
+
+  const checks = await Promise.all(
+    studioIds.map(async (studioId) => ({
+      studioId,
+      allowed: await hasStudioPermission(
+        url,
+        key,
+        userId,
+        studioId,
+        "bookings.view",
+      ),
+    })),
+  );
+
+  return checks
+    .filter((item) => item.allowed)
+    .map((item) => item.studioId);
+}
+
+async function getVisibility(
+  url: string,
+  key: string,
+  userId: string,
+  studioIds: string[],
+) {
+  const result = new Map<
+    string,
+    {
+      phone: boolean;
+      paymentStatus: boolean;
+      financial: boolean;
+    }
+  >();
+
+  await Promise.all(
+    studioIds.map(async (studioId) => {
+      const [
+        phone,
+        paymentStatus,
+        finance,
+        paymentHistory,
+      ] = await Promise.all([
+        hasStudioPermission(
+          url,
+          key,
+          userId,
+          studioId,
+          "clients.phone.view",
+        ),
+        hasStudioPermission(
+          url,
+          key,
+          userId,
+          studioId,
+          "payments.status.view",
+        ),
+        hasStudioPermission(
+          url,
+          key,
+          userId,
+          studioId,
+          "finance.club.view",
+        ),
+        hasStudioPermission(
+          url,
+          key,
+          userId,
+          studioId,
+          "payments.history.view",
+        ),
+      ]);
+
+      result.set(studioId, {
+        phone,
+        paymentStatus,
+        financial: finance || paymentHistory,
+      });
+    }),
+  );
+
+  return result;
 }
 
 /**
  * GET /api/admin/bookings
  *
- * Возвращает бронирования для владельца.
- * Можно передать studio_id, чтобы получить брони конкретного клуба.
+ * Возвращает бронирования только тех клубов,
+ * в которых у пользователя есть bookings.view.
+ *
+ * Финансовые и персональные поля дополнительно
+ * фильтруются по отдельным разрешениям.
  */
 export async function GET(request: NextRequest) {
-  const access = await requireOwner(request);
+  const access = await requireAdminIdentity(request);
 
   if (!access.ok) {
     return access.response;
@@ -142,14 +289,50 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    let allowedStudioIds: string[] | null = null;
+
+    if (access.role !== "super_owner") {
+      allowedStudioIds = await getAllowedStudioIds(
+        config.url,
+        config.key,
+        access.userId,
+        access.memberships,
+      );
+
+      if (studioId && studioId !== "all") {
+        if (!allowedStudioIds.includes(studioId)) {
+          return errorResponse(
+            "У вас нет разрешения просматривать бронирования этого клуба.",
+            403,
+          );
+        }
+
+        allowedStudioIds = [studioId];
+      }
+
+      if (allowedStudioIds.length === 0) {
+        return NextResponse.json(
+          {
+            bookings: [],
+            limit: 500,
+          },
+          {
+            headers: { "Cache-Control": "no-store" },
+          },
+        );
+      }
+    } else if (studioId && studioId !== "all") {
+      allowedStudioIds = [studioId];
+    }
+
     const tableParams: Record<string, string> = {
       select: "id,name,studio_id",
       order: "name.asc",
       limit: "2000",
     };
 
-    if (studioId && studioId !== "all") {
-      tableParams.studio_id = `eq.${studioId}`;
+    if (allowedStudioIds !== null) {
+      tableParams.studio_id = buildInFilter(allowedStudioIds);
     }
 
     const tables = await getRows<TableRow>(
@@ -161,10 +344,15 @@ export async function GET(request: NextRequest) {
 
     const tableIds = tables.map((table) => table.id);
 
-    if (studioId && studioId !== "all" && tableIds.length === 0) {
+    if (tableIds.length === 0) {
       return NextResponse.json(
-        { bookings: [], limit: 500 },
-        { headers: { "Cache-Control": "no-store" } },
+        {
+          bookings: [],
+          limit: 500,
+        },
+        {
+          headers: { "Cache-Control": "no-store" },
+        },
       );
     }
 
@@ -173,11 +361,8 @@ export async function GET(request: NextRequest) {
         "id,user_id,table_id,start_at,end_at,status,payment_status,price_rub,payment_provider,payment_id,payment_init_started_at,hold_expires_at,customer_comment,created_at,updated_at",
       order: "created_at.desc",
       limit: "500",
+      table_id: buildInFilter(tableIds),
     };
-
-    if (studioId && studioId !== "all") {
-      bookingParams.table_id = buildInFilter(tableIds);
-    }
 
     const bookingRows = await getRows<BookingRow>(
       config.url,
@@ -188,12 +373,9 @@ export async function GET(request: NextRequest) {
 
     const selectedTableIds = new Set(tableIds);
 
-    const relevantBookings =
-      studioId && studioId !== "all"
-        ? bookingRows.filter((booking) =>
-            selectedTableIds.has(booking.table_id),
-          )
-        : bookingRows;
+    const relevantBookings = bookingRows.filter((booking) =>
+      selectedTableIds.has(booking.table_id),
+    );
 
     const tableMap = new Map(
       tables.map((table) => [table.id, table]),
@@ -207,7 +389,7 @@ export async function GET(request: NextRequest) {
       ...new Set(relevantBookings.map((booking) => booking.user_id)),
     ];
 
-    const [studios, users] = await Promise.all([
+    const [studios, users, visibilityMap] = await Promise.all([
       studioIds.length
         ? getRows<StudioRow>(
             config.url,
@@ -233,6 +415,13 @@ export async function GET(request: NextRequest) {
             },
           )
         : Promise.resolve([] as UserRow[]),
+
+      getVisibility(
+        config.url,
+        config.key,
+        access.userId,
+        studioIds,
+      ),
     ]);
 
     const studioMap = new Map(
@@ -254,6 +443,10 @@ export async function GET(request: NextRequest) {
 
       const user = userMap.get(booking.user_id);
 
+      const visibility = table
+        ? visibilityMap.get(table.studio_id)
+        : undefined;
+
       const holdDeadline = booking.hold_expires_at
         ? Date.parse(booking.hold_expires_at)
         : Number.NaN;
@@ -268,11 +461,17 @@ export async function GET(request: NextRequest) {
         Number.isFinite(holdDeadline) &&
         holdDeadline <= now;
 
+      const financialVisible =
+        visibility?.financial === true;
+
       return {
         id: booking.id,
         user_id: booking.user_id,
 
-        client_phone: user?.phone ?? null,
+        client_phone:
+          visibility?.phone === true
+            ? user?.phone ?? null
+            : null,
 
         table_id: booking.table_id,
         table_name: table?.name ?? "Стол не найден",
@@ -290,13 +489,27 @@ export async function GET(request: NextRequest) {
           ? "expired"
           : booking.status,
 
-        payment_status: booking.payment_status,
-        price_rub: Number(booking.price_rub),
+        payment_status:
+          visibility?.paymentStatus === true
+            ? booking.payment_status
+            : null,
 
-        payment_provider: booking.payment_provider,
+        price_rub: financialVisible
+          ? Number(booking.price_rub)
+          : null,
+
+        payment_provider: financialVisible
+          ? booking.payment_provider
+          : null,
+
+        financial_data_visible: financialVisible,
+        payment_status_visible:
+          visibility?.paymentStatus === true,
+
         hold_expires_at: booking.hold_expires_at,
 
-        // Комментарий клиента доступен только в административном API.
+        // Комментарий клиента сохраняется как часть
+        // операционной информации о бронировании.
         customer_comment: booking.customer_comment ?? null,
 
         payment_started: Boolean(
@@ -332,6 +545,7 @@ export async function GET(request: NextRequest) {
  * POST /api/admin/bookings
  *
  * Отмена только временного резерва без начатого платежа.
+ * Разрешение проверяется по клубу исходного бронирования.
  */
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
@@ -340,7 +554,7 @@ export async function POST(request: NextRequest) {
     return errorResponse("Недопустимый запрос.", 403);
   }
 
-  const access = await requireOwner(request);
+  const access = await requireAdminIdentity(request);
 
   if (!access.ok) {
     return access.response;
@@ -360,7 +574,7 @@ export async function POST(request: NextRequest) {
     return errorResponse("Некорректный запрос.", 400);
   }
 
-  if (!body || typeof body !== "object") {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
     return errorResponse("Некорректный запрос.", 400);
   }
 
@@ -390,6 +604,41 @@ export async function POST(request: NextRequest) {
 
     if (!current) {
       return errorResponse("Бронь не найдена.", 404);
+    }
+
+    const sourceTables = await getRows<TableRow>(
+      config.url,
+      config.key,
+      "studio_tables",
+      {
+        select: "id,name,studio_id",
+        id: `eq.${current.table_id}`,
+        limit: "1",
+      },
+    );
+
+    const sourceTable = sourceTables[0];
+
+    if (!sourceTable || !isUuid(sourceTable.studio_id)) {
+      return errorResponse(
+        "Не удалось определить клуб бронирования.",
+        409,
+      );
+    }
+
+    const permission = await hasStudioPermission(
+      config.url,
+      config.key,
+      access.userId,
+      sourceTable.studio_id,
+      "bookings.cancel",
+    );
+
+    if (!permission) {
+      return errorResponse(
+        "У вас нет разрешения отменять бронирования этого клуба.",
+        403,
+      );
     }
 
     if (
@@ -435,7 +684,6 @@ export async function POST(request: NextRequest) {
       method: "PATCH",
       headers: {
         ...apiHeaders(config.key),
-        "Content-Type": "application/json",
         Prefer: "return=representation",
       },
       body: JSON.stringify({
@@ -443,6 +691,7 @@ export async function POST(request: NextRequest) {
         updated_at: new Date().toISOString(),
       }),
       cache: "no-store",
+      signal: AbortSignal.timeout(10000),
     });
 
     if (!updateResponse.ok) {
