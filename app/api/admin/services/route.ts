@@ -14,6 +14,12 @@ type AvailabilityRules = {
   time_intervals?: Array<{ starts_at: string; ends_at: string }>;
 };
 
+type NormalizedAvailabilityRules = {
+  weekdays: number[];
+  date_ranges: Array<{ from: string; to: string }>;
+  time_intervals: Array<{ starts_at: string; ends_at: string }>;
+};
+
 type StudioRow = {
   id: string;
   name: string;
@@ -173,6 +179,55 @@ function validateAvailabilityRules(value: unknown): value is AvailabilityRules {
   return true;
 }
 
+/**
+ * Приводит правила доступности к единой структуре.
+ *
+ * null, {}, отсутствующие поля и пустые массивы
+ * должны давать одинаковый результат.
+ *
+ * Порядок элементов также не должен влиять
+ * на сравнение настроек.
+ */
+function normalizeAvailabilityRules(
+  value: AvailabilityRules | null | undefined,
+): NormalizedAvailabilityRules {
+  const weekdays = Array.isArray(value?.weekdays)
+    ? [...new Set(value.weekdays)].sort((a, b) => a - b)
+    : [];
+
+  const dateRanges = Array.isArray(value?.date_ranges)
+    ? value.date_ranges
+        .map((item) => ({
+          from: item.from,
+          to: item.to,
+        }))
+        .sort(
+          (a, b) =>
+            a.from.localeCompare(b.from) ||
+            a.to.localeCompare(b.to),
+        )
+    : [];
+
+  const timeIntervals = Array.isArray(value?.time_intervals)
+    ? value.time_intervals
+        .map((item) => ({
+          starts_at: item.starts_at,
+          ends_at: item.ends_at,
+        }))
+        .sort(
+          (a, b) =>
+            a.starts_at.localeCompare(b.starts_at) ||
+            a.ends_at.localeCompare(b.ends_at),
+        )
+    : [];
+
+  return {
+    weekdays,
+    date_ranges: dateRanges,
+    time_intervals: timeIntervals,
+  };
+}
+
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(stableJson).join(",")}]`;
@@ -187,7 +242,7 @@ function stableJson(value: unknown): string {
       .join(",")}}`;
   }
 
-  return JSON.stringify(value);
+  return JSON.stringify(value) ?? "null";
 }
 
 export async function GET(request: NextRequest) {
@@ -326,8 +381,10 @@ export async function PUT(request: NextRequest) {
       (current.description ?? null) !== (description || null) ||
       Number(current.price_rub) !== Number(price) ||
       current.charge_mode !== chargeMode ||
-      stableJson(current.availability_rules ?? {}) !==
-        stableJson(rules);
+      stableJson(
+        normalizeAvailabilityRules(current.availability_rules),
+      ) !==
+        stableJson(normalizeAvailabilityRules(rules));
 
     const permissionKey = settingsChanged
       ? "services.manage"
@@ -409,7 +466,7 @@ export async function PUT(request: NextRequest) {
         price_rub: Number(price),
         is_enabled: enabled,
         charge_mode: chargeMode as ChargeMode,
-        availability_rules: rules,
+        availability_rules: normalizeAvailabilityRules(rules),
         updated_at: new Date().toISOString(),
       }),
       cache: "no-store",
