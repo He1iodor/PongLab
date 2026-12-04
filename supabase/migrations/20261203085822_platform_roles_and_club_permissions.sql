@@ -2980,7 +2980,10 @@ BEGIN
        AND revoked_at IS NULL;
 
     UPDATE public.staff_studio_access
-       SET status = p_action,
+       SET status = CASE
+    WHEN p_action = 'suspend' THEN 'suspended'
+    ELSE p_action
+END,
            updated_by = p_actor_user_id,
            updated_at = v_now,
            revoked_at = CASE
@@ -2998,7 +3001,10 @@ BEGIN
     RETURN jsonb_build_object(
         'success', true,
         'changed', true,
-        'status', p_action,
+        'status', CASE
+    WHEN p_action = 'suspend' THEN 'suspended'
+    ELSE p_action
+END,
         'membership_type', v_existing.membership_type
     );
 END;
