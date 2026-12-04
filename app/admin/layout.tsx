@@ -102,6 +102,9 @@ export default function AdminLayout({
   const canSeeServices =
     hasClubPermission("services.view");
 
+  const canSeeStaff =
+    hasClubPermission("staff.manage");
+
   const canSeeDiscounts =
     platformPermissions.has("discounts.network.manage") &&
     platformPermissions.has("discounts.review");
@@ -131,6 +134,15 @@ export default function AdminLayout({
             className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs text-violet-100 hover:bg-violet-400/[0.08]"
           >
             Дополнительные услуги
+          </Link>
+        )}
+
+        {canSeeStaff && (
+          <Link
+            href="/admin/staff"
+            className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs text-violet-100 hover:bg-violet-400/[0.08]"
+          >
+            Сотрудники
           </Link>
         )}
 
