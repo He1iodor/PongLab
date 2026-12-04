@@ -15,6 +15,7 @@ type Studio = {
   id: string;
   name: string;
   is_active: boolean;
+  can_register: boolean;
 };
 
 type Device = {
@@ -28,6 +29,10 @@ type Device = {
   last_seen_at: string | null;
   firmware_version: string | null;
   created_at: string;
+  permissions?: {
+    can_unlock: boolean;
+    can_disable: boolean;
+  };
 };
 
 type CreatedToken = {
@@ -76,9 +81,6 @@ function isOnline(value: string | null) {
   return Number.isFinite(time) && Date.now() - time <= 90_000;
 }
 
-// Проверяем, поддерживает ли прошивка команды владельца.
-// Минимальная версия — 1.4.1.
-// Более новые версии также допускаются.
 function supportsOwnerUnlock(version: string | null) {
   if (!version) return false;
 
@@ -93,13 +95,8 @@ function supportsOwnerUnlock(version: string | null) {
   ];
 
   for (let i = 0; i < 3; i++) {
-    if (current[i] > MIN_OWNER_UNLOCK_VERSION[i]) {
-      return true;
-    }
-
-    if (current[i] < MIN_OWNER_UNLOCK_VERSION[i]) {
-      return false;
-    }
+    if (current[i] > MIN_OWNER_UNLOCK_VERSION[i]) return true;
+    if (current[i] < MIN_OWNER_UNLOCK_VERSION[i]) return false;
   }
 
   return true;
@@ -152,17 +149,26 @@ export default function AdminEquipmentPage() {
         Array.isArray(data.devices) ? data.devices : []
       );
 
-      const nextStudios = Array.isArray(data.studios)
+      const nextStudios: Studio[] = Array.isArray(data.studios)
         ? data.studios
         : [];
 
       setStudios(nextStudios);
 
       setStudioId((current) => {
+        const currentAllowed = nextStudios.some(
+          (item) =>
+            item.id === current &&
+            item.is_active &&
+            item.can_register
+        );
+
+        if (currentAllowed) return current;
+
         return (
-          current ||
-          nextStudios.find((item: Studio) => item.is_active)?.id ||
-          ""
+          nextStudios.find(
+            (item) => item.is_active && item.can_register
+          )?.id || ""
         );
       });
     } catch (e) {
@@ -180,7 +186,6 @@ export default function AdminEquipmentPage() {
     }
   }, []);
 
-  // Первичная загрузка и автоматическое обновление каждые 5 секунд.
   useEffect(() => {
     void load();
 
@@ -196,7 +201,14 @@ export default function AdminEquipmentPage() {
   ) {
     event.preventDefault();
 
-    if (!studioId || saving) return;
+    const selectedStudio = studios.find(
+      (studio) =>
+        studio.id === studioId &&
+        studio.is_active &&
+        studio.can_register
+    );
+
+    if (!selectedStudio || saving) return;
 
     setSaving(true);
     setError("");
@@ -254,6 +266,7 @@ export default function AdminEquipmentPage() {
     const compatible = supportsOwnerUnlock(device.firmware_version);
 
     if (
+      device.permissions?.can_unlock !== true ||
       device.status !== "active" ||
       !online ||
       !compatible ||
@@ -316,7 +329,13 @@ export default function AdminEquipmentPage() {
   }
 
   async function disableDevice(device: Device) {
-    if (device.status !== "active" || busyId) return;
+    if (
+      device.permissions?.can_disable !== true ||
+      device.status !== "active" ||
+      busyId
+    ) {
+      return;
+    }
 
     if (
       !window.confirm(
@@ -401,8 +420,8 @@ export default function AdminEquipmentPage() {
 
             <p className="mt-3 max-w-3xl text-sm leading-6 text-white/60">
               Регистрация контроллеров ESP32, контроль heartbeat
-              и состояния датчиков двери. Владелец может отправить
-              команду ручного открытия активному контроллеру.
+              и состояния датчиков двери. Ручное открытие доступно
+              администраторам с соответствующим разрешением.
               Клиентское открытие выполняется отдельно — по правилам
               оплаченной брони.
             </p>
@@ -477,69 +496,82 @@ export default function AdminEquipmentPage() {
           </section>
         )}
 
-        <section className={`${cardClass} mt-6`}>
-          <h2 className="font-semibold">Зарегистрировать контроллер</h2>
+        {studios.some(
+          (studio) => studio.is_active && studio.can_register
+        ) && (
+          <section className={`${cardClass} mt-6`}>
+            <h2 className="font-semibold">Зарегистрировать контроллер</h2>
 
-          <p className="mt-2 text-sm leading-6 text-white/55">
-            Создаёт отдельный секрет для устройства. После создания
-            его нужно записать в прошивку ESP32.
-          </p>
+            <p className="mt-2 text-sm leading-6 text-white/55">
+              Создаёт отдельный секрет для устройства. После создания
+              его нужно записать в прошивку ESP32.
+            </p>
 
-          <form
-            onSubmit={createDevice}
-            className="mt-4 grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
-          >
-            <label className="block text-sm">
-              Клуб
-
-              <select
-                value={studioId}
-                onChange={(event) => setStudioId(event.target.value)}
-                required
-                disabled={saving || loading}
-                className={inputClass}
-              >
-                <option value="">Выберите клуб</option>
-
-                {studios
-                  .filter((studio) => studio.is_active)
-                  .map((studio) => (
-                    <option key={studio.id} value={studio.id}>
-                      {studio.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-
-            <label className="block text-sm">
-              Название контроллера
-
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                required
-                minLength={2}
-                maxLength={100}
-                disabled={saving}
-                className={inputClass}
-                placeholder="Например, Дверь — вход"
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={
-                saving ||
-                loading ||
-                !studioId ||
-                name.trim().length < 2
-              }
-              className="rounded-xl bg-violet-500 px-5 py-3 text-sm font-semibold transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
+            <form
+              onSubmit={createDevice}
+              className="mt-4 grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
             >
-              {saving ? "Создаём…" : "Зарегистрировать"}
-            </button>
-          </form>
-        </section>
+              <label className="block text-sm">
+                Клуб
+
+                <select
+                  value={studioId}
+                  onChange={(event) => setStudioId(event.target.value)}
+                  required
+                  disabled={saving || loading}
+                  className={inputClass}
+                >
+                  <option value="">Выберите клуб</option>
+
+                  {studios
+                    .filter(
+                      (studio) =>
+                        studio.is_active && studio.can_register
+                    )
+                    .map((studio) => (
+                      <option key={studio.id} value={studio.id}>
+                        {studio.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+
+              <label className="block text-sm">
+                Название контроллера
+
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  required
+                  minLength={2}
+                  maxLength={100}
+                  disabled={saving}
+                  className={inputClass}
+                  placeholder="Например, Дверь — вход"
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={
+                  saving ||
+                  loading ||
+                  !studioId ||
+                  !studios.some(
+                    (studio) =>
+                      studio.id === studioId &&
+                      studio.is_active &&
+                      studio.can_register
+                  ) ||
+                  name.trim().length < 2
+                }
+                className="rounded-xl bg-violet-500 px-5 py-3 text-sm font-semibold transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {saving ? "Создаём…" : "Зарегистрировать"}
+              </button>
+            </form>
+          </section>
+        )}
 
         <section className="mt-6 space-y-4">
           <h2 className="text-lg font-semibold">Контроллеры</h2>
@@ -556,7 +588,7 @@ export default function AdminEquipmentPage() {
             <div className={cardClass}>
               <p className="font-medium">Устройств пока нет</p>
               <p className="mt-2 text-sm text-white/50">
-                Зарегистрируй контроллер выше.
+                В доступных клубах оборудование пока не зарегистрировано.
               </p>
             </div>
           )}
@@ -570,7 +602,14 @@ export default function AdminEquipmentPage() {
               const compatible =
                 supportsOwnerUnlock(device.firmware_version);
 
+              const canUnlockPermission =
+                device.permissions?.can_unlock === true;
+
+              const canDisablePermission =
+                device.permissions?.can_disable === true;
+
               const canOwnerUnlock =
+                canUnlockPermission &&
                 device.status === "active" &&
                 online &&
                 compatible;
@@ -714,47 +753,54 @@ export default function AdminEquipmentPage() {
                     </div>
                   </div>
 
-                  {device.status === "active" && (
+                  {device.status === "active" &&
+                    (canUnlockPermission || canDisablePermission) && (
                     <div className="mt-5 flex flex-wrap gap-3">
-                      <button
-                        type="button"
-                        onClick={() => void sendOwnerUnlock(device)}
-                        disabled={
-                          !canOwnerUnlock ||
-                          unlockBusyId !== null ||
-                          busyId !== null
-                        }
-                        title={
-                          canOwnerUnlock
-                            ? "Физически открыть дверь командой владельца"
-                            : unlockDisabledReason
-                        }
-                        className="inline-flex items-center gap-2 rounded-xl bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <DoorOpen size={17} />
+                      {canUnlockPermission && (
+                        <button
+                          type="button"
+                          onClick={() => void sendOwnerUnlock(device)}
+                          disabled={
+                            !canOwnerUnlock ||
+                            unlockBusyId !== null ||
+                            busyId !== null
+                          }
+                          title={
+                            canOwnerUnlock
+                              ? "Физически открыть дверь командой владельца"
+                              : unlockDisabledReason
+                          }
+                          className="inline-flex items-center gap-2 rounded-xl bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <DoorOpen size={17} />
 
-                        {unlockBusyId === device.id
-                          ? "Отправляем команду…"
-                          : "Открыть дверь"}
-                      </button>
+                          {unlockBusyId === device.id
+                            ? "Отправляем команду…"
+                            : "Открыть дверь"}
+                        </button>
+                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => void disableDevice(device)}
-                        disabled={
-                          busyId !== null ||
-                          unlockBusyId !== null
-                        }
-                        className="rounded-xl border border-red-300/20 px-4 py-2.5 text-sm font-medium text-red-200 transition hover:bg-red-300/10 disabled:opacity-50"
-                      >
-                        {busyId === device.id
-                          ? "Отключаем…"
-                          : "Отключить устройство"}
-                      </button>
+                      {canDisablePermission && (
+                        <button
+                          type="button"
+                          onClick={() => void disableDevice(device)}
+                          disabled={
+                            busyId !== null ||
+                            unlockBusyId !== null
+                          }
+                          className="rounded-xl border border-red-300/20 px-4 py-2.5 text-sm font-medium text-red-200 transition hover:bg-red-300/10 disabled:opacity-50"
+                        >
+                          {busyId === device.id
+                            ? "Отключаем…"
+                            : "Отключить устройство"}
+                        </button>
+                      )}
                     </div>
                   )}
 
-                  {device.status === "active" && !canOwnerUnlock && (
+                  {canUnlockPermission &&
+                    device.status === "active" &&
+                    !canOwnerUnlock && (
                     <p className="mt-3 text-xs leading-5 text-amber-200/70">
                       Ручное открытие недоступно: {unlockDisabledReason}.
                     </p>
