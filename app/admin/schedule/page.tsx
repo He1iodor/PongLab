@@ -1,7 +1,7 @@
 
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 type Club = {
@@ -21,6 +21,21 @@ type DaySchedule = {
   intervals: Interval[];
 };
 
+type AccessClub = {
+  studio_id: string;
+  membership_type: "club_owner" | "staff";
+  permissions: string[];
+};
+
+type AdminAccess = {
+  success: boolean;
+  user_id: string;
+  role: "super_owner" | "club_owner" | "staff";
+  is_super_owner: boolean;
+  platform_permissions: string[];
+  clubs: AccessClub[];
+};
+
 const WEEKDAYS = [
   "Понедельник",
   "Вторник",
@@ -37,49 +52,138 @@ const EMPTY_DAYS: DaySchedule[] = Array.from({ length: 7 }, (_, index) => ({
   intervals: [],
 }));
 
+const inputClass =
+  "mt-2 w-full rounded-lg border border-white/10 bg-[#201a2e] px-3 py-2 outline-none focus:border-violet-400 disabled:cursor-not-allowed disabled:opacity-50";
+
 export default function AdminSchedulePage() {
   const [clubs, setClubs] = useState<Club[]>([]);
+  const [access, setAccess] = useState<AdminAccess | null>(null);
   const [studioId, setStudioId] = useState("");
   const [days, setDays] = useState<DaySchedule[]>(EMPTY_DAYS);
+
+  const [loadingAccess, setLoadingAccess] = useState(true);
   const [loadingClubs, setLoadingClubs] = useState(true);
   const [loadingSchedule, setLoadingSchedule] = useState(false);
   const [saving, setSaving] = useState(false);
+
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const loadClubs = useCallback(async () => {
+  const isSuperOwner = access?.role === "super_owner";
+
+  const clubPermissions = useMemo(() => {
+    const result = new Map<string, Set<string>>();
+
+    for (const club of access?.clubs ?? []) {
+      result.set(club.studio_id, new Set(club.permissions));
+    }
+
+    return result;
+  }, [access]);
+
+  const canView = useCallback(
+    (id: string) => {
+      if (isSuperOwner) return true;
+
+      return clubPermissions.get(id)?.has("schedule.view") ?? false;
+    },
+    [isSuperOwner, clubPermissions],
+  );
+
+  const canManage = useCallback(
+    (id: string) => {
+      if (isSuperOwner) return true;
+
+      return clubPermissions.get(id)?.has("schedule.manage") ?? false;
+    },
+    [isSuperOwner, clubPermissions],
+  );
+
+  const visibleClubs = useMemo(
+    () => clubs.filter((club) => canView(club.id)),
+    [clubs, canView],
+  );
+
+  const selectedCanManage = studioId ? canManage(studioId) : false;
+
+  const activeClub = visibleClubs.find((club) => club.id === studioId);
+
+  const loadAccessAndClubs = useCallback(async () => {
+    setLoadingAccess(true);
     setLoadingClubs(true);
     setError("");
 
     try {
-      const response = await fetch("/api/admin/clubs", {
+      const accessResponse = await fetch("/api/admin/access", {
         cache: "no-store",
         credentials: "same-origin",
       });
-      const data = await response.json().catch(() => ({}));
 
-      if (!response.ok) {
-        throw new Error(data.error || "Не удалось загрузить клубы.");
+      const accessData = await accessResponse.json().catch(() => ({}));
+
+      if (!accessResponse.ok || !accessData.success) {
+        throw new Error(
+          accessData.error ||
+            "Не удалось загрузить административные разрешения.",
+        );
       }
 
-      const nextClubs: Club[] = data.clubs ?? [];
-      setClubs(nextClubs);
+      const nextAccess = accessData as AdminAccess;
+      setAccess(nextAccess);
+      setLoadingAccess(false);
 
-      setStudioId((current) => {
-        if (current && nextClubs.some((club) => club.id === current)) {
-          return current;
-        }
-        return nextClubs.find((club) => club.is_active)?.id ?? "";
+      const clubsResponse = await fetch("/api/admin/clubs", {
+        cache: "no-store",
+        credentials: "same-origin",
       });
+
+      const clubsData = await clubsResponse.json().catch(() => ({}));
+
+      if (!clubsResponse.ok) {
+        throw new Error(clubsData.error || "Не удалось загрузить клубы.");
+      }
+
+      const allClubs: Club[] = clubsData.clubs ?? [];
+
+      const allowedClubs =
+        nextAccess.role === "super_owner"
+          ? allClubs
+          : allClubs.filter((club) =>
+              (nextAccess.clubs ?? []).some(
+                (membership) =>
+                  membership.studio_id === club.id &&
+                  membership.permissions.includes("schedule.view"),
+              ),
+            );
+
+      setClubs(allowedClubs);
+
+      setStudioId((current) =>
+        current && allowedClubs.some((club) => club.id === current)
+          ? current
+          : allowedClubs.find((club) => club.is_active)?.id ??
+            allowedClubs[0]?.id ??
+            "",
+      );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Ошибка загрузки клубов.");
+      setAccess(null);
+      setClubs([]);
+      setStudioId("");
+      setDays(EMPTY_DAYS);
+
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Ошибка загрузки административных данных.",
+      );
     } finally {
+      setLoadingAccess(false);
       setLoadingClubs(false);
     }
   }, []);
 
   const loadSchedule = useCallback(async () => {
-    if (!studioId) {
+    if (!studioId || !canView(studioId)) {
       setDays(EMPTY_DAYS);
       return;
     }
@@ -94,7 +198,7 @@ export default function AdminSchedulePage() {
         {
           cache: "no-store",
           credentials: "same-origin",
-        }
+        },
       );
 
       const data = await response.json().catch(() => ({}));
@@ -104,11 +208,13 @@ export default function AdminSchedulePage() {
       }
 
       const loadedDays: DaySchedule[] = data.days ?? [];
+
       setDays(
         EMPTY_DAYS.map((emptyDay) => {
           const found = loadedDays.find(
-            (day) => day.weekday === emptyDay.weekday
+            (day) => day.weekday === emptyDay.weekday,
           );
+
           return found
             ? {
                 weekday: found.weekday,
@@ -119,51 +225,60 @@ export default function AdminSchedulePage() {
                 })),
               }
             : emptyDay;
-        })
+        }),
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Ошибка загрузки расписания.");
+      setDays(EMPTY_DAYS);
+      setError(
+        e instanceof Error ? e.message : "Ошибка загрузки расписания.",
+      );
     } finally {
       setLoadingSchedule(false);
     }
-  }, [studioId]);
+  }, [studioId, canView]);
 
   useEffect(() => {
-    void loadClubs();
-  }, [loadClubs]);
+    void loadAccessAndClubs();
+  }, [loadAccessAndClubs]);
 
   useEffect(() => {
     void loadSchedule();
   }, [loadSchedule]);
 
   function updateDay(weekday: number, patch: Partial<DaySchedule>) {
+    if (!selectedCanManage) return;
+
     setDays((current) =>
       current.map((day) =>
-        day.weekday === weekday ? { ...day, ...patch } : day
-      )
+        day.weekday === weekday ? { ...day, ...patch } : day,
+      ),
     );
   }
 
   function updateInterval(
     weekday: number,
     index: number,
-    patch: Partial<Interval>
+    patch: Partial<Interval>,
   ) {
+    if (!selectedCanManage) return;
+
     setDays((current) =>
       current.map((day) =>
         day.weekday === weekday
           ? {
               ...day,
               intervals: day.intervals.map((interval, i) =>
-                i === index ? { ...interval, ...patch } : interval
+                i === index ? { ...interval, ...patch } : interval,
               ),
             }
-          : day
-      )
+          : day,
+      ),
     );
   }
 
   function addInterval(weekday: number) {
+    if (!selectedCanManage) return;
+
     setDays((current) =>
       current.map((day) =>
         day.weekday === weekday && day.intervals.length < 10
@@ -174,12 +289,14 @@ export default function AdminSchedulePage() {
                 { opens_at: "09:00", closes_at: "22:00" },
               ],
             }
-          : day
-      )
+          : day,
+      ),
     );
   }
 
   function removeInterval(weekday: number, index: number) {
+    if (!selectedCanManage) return;
+
     setDays((current) =>
       current.map((day) =>
         day.weekday === weekday
@@ -187,12 +304,14 @@ export default function AdminSchedulePage() {
               ...day,
               intervals: day.intervals.filter((_, i) => i !== index),
             }
-          : day
-      )
+          : day,
+      ),
     );
   }
 
   function toggleDay(weekday: number, isOpen: boolean) {
+    if (!selectedCanManage) return;
+
     updateDay(weekday, {
       is_open: isOpen,
       intervals: isOpen
@@ -204,7 +323,7 @@ export default function AdminSchedulePage() {
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!studioId || saving) return;
+    if (!studioId || saving || !selectedCanManage) return;
 
     setSaving(true);
     setError("");
@@ -234,7 +353,7 @@ export default function AdminSchedulePage() {
     }
   }
 
-  const activeClub = clubs.find((club) => club.id === studioId);
+  const pageLoading = loadingAccess || loadingClubs;
 
   return (
     <main className="min-h-screen bg-[#0b0914] px-4 py-8 text-white sm:px-8">
@@ -243,7 +362,7 @@ export default function AdminSchedulePage() {
           href="/admin"
           className="text-sm text-violet-300 transition hover:text-violet-200"
         >
-          ← Панель владельца
+          ← Панель управления
         </Link>
 
         <header className="mt-6">
@@ -277,26 +396,41 @@ export default function AdminSchedulePage() {
             Выберите клуб
             <select
               value={studioId}
-              onChange={(event) => setStudioId(event.target.value)}
-              disabled={loadingClubs || clubs.length === 0}
+              onChange={(event) => {
+                setStudioId(event.target.value);
+                setDays(EMPTY_DAYS);
+                setMessage("");
+                setError("");
+              }}
+              disabled={pageLoading || visibleClubs.length === 0}
               className="mt-2 w-full rounded-xl border border-white/10 bg-[#201a2e] px-4 py-3 outline-none focus:border-violet-400 disabled:opacity-50"
             >
               <option value="">
-                {loadingClubs ? "Загружаем клубы…" : "Выберите клуб"}
+                {pageLoading ? "Загружаем клубы…" : "Выберите клуб"}
               </option>
-              {clubs.map((club) => (
+              {visibleClubs.map((club) => (
                 <option key={club.id} value={club.id}>
-                  {club.name}{club.is_active ? "" : " (отключён)"}
+                  {club.name}
+                  {club.is_active ? "" : " (отключён)"}
                 </option>
               ))}
             </select>
           </label>
-          {!loadingClubs && clubs.length === 0 && (
+
+          {!pageLoading && visibleClubs.length === 0 && (
             <p className="mt-3 text-sm text-amber-200/80">
-              Сначала создайте клуб на странице управления городами и клубами.
+              Нет клубов, для которых у вас есть разрешение на просмотр
+              расписания.
             </p>
           )}
         </section>
+
+        {studioId && !loadingSchedule && !selectedCanManage && (
+          <p className="mt-6 rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-amber-200">
+            Режим просмотра. Для изменения расписания требуется разрешение
+            schedule.manage.
+          </p>
+        )}
 
         {studioId && (
           <form onSubmit={handleSave} className="mt-6">
@@ -309,6 +443,7 @@ export default function AdminSchedulePage() {
                   Время указывается по часовому поясу клуба.
                 </p>
               </div>
+
               <button
                 type="button"
                 onClick={() => void loadSchedule()}
@@ -335,13 +470,15 @@ export default function AdminSchedulePage() {
                         <input
                           type="checkbox"
                           checked={day.is_open}
+                          disabled={!selectedCanManage}
                           onChange={(event) =>
                             toggleDay(day.weekday, event.target.checked)
                           }
-                          className="h-4 w-4 accent-violet-500"
+                          className="h-4 w-4 accent-violet-500 disabled:opacity-50"
                         />
                         {WEEKDAYS[day.weekday - 1]}
                       </label>
+
                       <span className="text-xs text-white/45">
                         {day.is_open ? "Рабочий день" : "Выходной"}
                       </span>
@@ -359,13 +496,14 @@ export default function AdminSchedulePage() {
                               <input
                                 type="time"
                                 value={interval.opens_at}
+                                disabled={!selectedCanManage}
                                 onChange={(event) =>
                                   updateInterval(day.weekday, index, {
                                     opens_at: event.target.value,
                                   })
                                 }
                                 required
-                                className="mt-2 w-full rounded-lg border border-white/10 bg-[#201a2e] px-3 py-2 outline-none focus:border-violet-400"
+                                className={inputClass}
                               />
                             </label>
 
@@ -374,34 +512,41 @@ export default function AdminSchedulePage() {
                               <input
                                 type="time"
                                 value={interval.closes_at}
+                                disabled={!selectedCanManage}
                                 onChange={(event) =>
                                   updateInterval(day.weekday, index, {
                                     closes_at: event.target.value,
                                   })
                                 }
                                 required
-                                className="mt-2 w-full rounded-lg border border-white/10 bg-[#201a2e] px-3 py-2 outline-none focus:border-violet-400"
+                                className={inputClass}
                               />
                             </label>
 
-                            <button
-                              type="button"
-                              onClick={() => removeInterval(day.weekday, index)}
-                              className="rounded-lg border border-red-400/20 px-3 py-2 text-sm text-red-200 hover:bg-red-400/10"
-                            >
-                              Удалить
-                            </button>
+                            {selectedCanManage && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  removeInterval(day.weekday, index)
+                                }
+                                className="rounded-lg border border-red-400/20 px-3 py-2 text-sm text-red-200 hover:bg-red-400/10"
+                              >
+                                Удалить
+                              </button>
+                            )}
                           </div>
                         ))}
 
-                        <button
-                          type="button"
-                          onClick={() => addInterval(day.weekday)}
-                          disabled={day.intervals.length >= 10}
-                          className="rounded-lg border border-violet-400/30 px-4 py-2 text-sm text-violet-200 transition hover:bg-violet-400/10 disabled:opacity-40"
-                        >
-                          + Добавить интервал
-                        </button>
+                        {selectedCanManage && (
+                          <button
+                            type="button"
+                            onClick={() => addInterval(day.weekday)}
+                            disabled={day.intervals.length >= 10}
+                            className="rounded-lg border border-violet-400/30 px-4 py-2 text-sm text-violet-200 transition hover:bg-violet-400/10 disabled:opacity-40"
+                          >
+                            + Добавить интервал
+                          </button>
+                        )}
 
                         {day.intervals.length === 0 && (
                           <p className="text-sm text-amber-200/80">
@@ -415,13 +560,15 @@ export default function AdminSchedulePage() {
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={saving || loadingSchedule || !studioId}
-              className="mt-6 rounded-xl bg-violet-500 px-6 py-3 font-semibold transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {saving ? "Сохраняем…" : "Сохранить расписание"}
-            </button>
+            {selectedCanManage && (
+              <button
+                type="submit"
+                disabled={saving || loadingSchedule || !studioId}
+                className="mt-6 rounded-xl bg-violet-500 px-6 py-3 font-semibold transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {saving ? "Сохраняем…" : "Сохранить расписание"}
+              </button>
+            )}
           </form>
         )}
       </div>
