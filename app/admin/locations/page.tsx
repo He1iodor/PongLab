@@ -1,4 +1,3 @@
-
 "use client";
 
 import {
@@ -248,17 +247,32 @@ export default function AdminLocationsPage() {
       setClubs(nextClubs);
       setCities(nextCities);
 
+      // Оставляем в выборе только клубы, где разрешён
+      // просмотр или управление игровыми столами.
+      const nextTableClubs = superOwner
+        ? nextClubs
+        : nextClubs.filter((club) => {
+            const membership = nextAccess.clubs?.find(
+              (item) => item.studio_id === club.id,
+            );
+
+            return (
+              membership?.permissions.includes("tables.view") === true ||
+              membership?.permissions.includes("tables.manage") === true
+            );
+          });
+
       setSelectedClubId((current) => {
         if (
           current &&
-          nextClubs.some((club) => club.id === current)
+          nextTableClubs.some((club) => club.id === current)
         ) {
           return current;
         }
 
         return (
-          nextClubs.find((club) => club.is_active)?.id ??
-          nextClubs[0]?.id ??
+          nextTableClubs.find((club) => club.is_active)?.id ??
+          nextTableClubs[0]?.id ??
           ""
         );
       });
