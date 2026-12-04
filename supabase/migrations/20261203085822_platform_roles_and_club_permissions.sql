@@ -3335,22 +3335,26 @@ DECLARE
     v_actor_role text;
     v_event_id uuid;
 BEGIN
-    IF p_actor_type NOT IN (
-        'user',
-        'system',
-        'device',
-        'external_provider'
-    ) THEN
+     IF p_actor_type IS NULL
+       OR p_actor_type NOT IN (
+           'user',
+           'system',
+           'device',
+           'external_provider'
+       )
+    THEN
         RAISE EXCEPTION
             'Unsupported actor type';
     END IF;
 
-    IF p_result NOT IN (
-        'success',
-        'failure',
-        'rejected',
-        'pending'
-    ) THEN
+    IF p_result IS NULL
+       OR p_result NOT IN (
+           'success',
+           'failure',
+           'rejected',
+           'pending'
+       )
+    THEN
         RAISE EXCEPTION
             'Unsupported audit result';
     END IF;
