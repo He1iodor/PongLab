@@ -1,10 +1,14 @@
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
-type Club = { id: string; name: string; is_active: boolean };
+type Club = {
+  id: string;
+  name: string;
+  is_active: boolean;
+};
 
 type Settings = {
   studio_id: string;
@@ -16,6 +20,21 @@ type Settings = {
   allow_same_day_booking: boolean;
   extension_offer_enabled: boolean;
   extension_offer_discount_percent: number;
+};
+
+type AccessClub = {
+  studio_id: string;
+  membership_type: "club_owner" | "staff";
+  permissions: string[];
+};
+
+type AdminAccess = {
+  success: boolean;
+  user_id: string;
+  role: "super_owner" | "club_owner" | "staff";
+  is_super_owner: boolean;
+  platform_permissions: string[];
+  clubs: AccessClub[];
 };
 
 const DEFAULTS: Omit<Settings, "studio_id"> = {
@@ -30,65 +49,166 @@ const DEFAULTS: Omit<Settings, "studio_id"> = {
 };
 
 const inputClass =
-  "mt-2 w-full rounded-xl border border-white/10 bg-[#201a2e] px-4 py-3 text-white outline-none focus:border-violet-400";
+  "mt-2 w-full rounded-xl border border-white/10 bg-[#201a2e] px-4 py-3 text-white outline-none focus:border-violet-400 disabled:cursor-not-allowed disabled:opacity-60";
 
 const cardClass =
   "rounded-2xl border border-white/10 bg-[#151121] p-5 sm:p-6";
 
 export default function BookingSettingsPage() {
   const [clubs, setClubs] = useState<Club[]>([]);
+  const [access, setAccess] = useState<AdminAccess | null>(null);
   const [studioId, setStudioId] = useState("");
   const [settings, setSettings] = useState<Settings | null>(null);
 
   const [extensionDiscountInput, setExtensionDiscountInput] =
     useState("50");
 
+  const [loadingAccess, setLoadingAccess] = useState(true);
   const [loadingClubs, setLoadingClubs] = useState(true);
   const [loadingSettings, setLoadingSettings] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const loadClubs = useCallback(async () => {
+  const isSuperOwner = access?.role === "super_owner";
+
+  const clubPermissions = useMemo(() => {
+    const result = new Map<string, Set<string>>();
+
+    for (const club of access?.clubs ?? []) {
+      result.set(
+        club.studio_id,
+        new Set(club.permissions),
+      );
+    }
+
+    return result;
+  }, [access]);
+
+  const canView = useCallback(
+    (id: string) => {
+      if (isSuperOwner) return true;
+
+      return (
+        clubPermissions
+          .get(id)
+          ?.has("booking_settings.view") ?? false
+      );
+    },
+    [isSuperOwner, clubPermissions],
+  );
+
+  const canManage = useCallback(
+    (id: string) => {
+      if (isSuperOwner) return true;
+
+      return (
+        clubPermissions
+          .get(id)
+          ?.has("booking_settings.manage") ?? false
+      );
+    },
+    [isSuperOwner, clubPermissions],
+  );
+
+  const visibleClubs = useMemo(
+    () => clubs.filter((club) => canView(club.id)),
+    [clubs, canView],
+  );
+
+  const selectedCanManage = studioId
+    ? canManage(studioId)
+    : false;
+
+  const activeClub = visibleClubs.find(
+    (club) => club.id === studioId,
+  );
+
+  const loadAccessAndClubs = useCallback(async () => {
+    setLoadingAccess(true);
     setLoadingClubs(true);
     setError("");
 
     try {
-      const response = await fetch("/api/admin/clubs", {
-        cache: "no-store",
-        credentials: "same-origin",
-      });
+      const accessResponse = await fetch(
+        "/api/admin/access",
+        {
+          cache: "no-store",
+          credentials: "same-origin",
+        },
+      );
 
-      const data = await response.json().catch(() => ({}));
+      const accessData = await accessResponse.json().catch(() => ({}));
 
-      if (!response.ok) {
+      if (!accessResponse.ok || !accessData.success) {
         throw new Error(
-          data.error || "Не удалось загрузить клубы.",
+          accessData.error ||
+            "Не удалось загрузить административные разрешения.",
         );
       }
 
-      const next: Club[] = data.clubs ?? [];
+      const nextAccess = accessData as AdminAccess;
+      setAccess(nextAccess);
+      setLoadingAccess(false);
 
-      setClubs(next);
+      const clubsResponse = await fetch(
+        "/api/admin/clubs",
+        {
+          cache: "no-store",
+          credentials: "same-origin",
+        },
+      );
+
+      const clubsData = await clubsResponse.json().catch(() => ({}));
+
+      if (!clubsResponse.ok) {
+        throw new Error(
+          clubsData.error || "Не удалось загрузить клубы.",
+        );
+      }
+
+      const allClubs: Club[] = clubsData.clubs ?? [];
+
+      const allowedClubs =
+        nextAccess.role === "super_owner"
+          ? allClubs
+          : allClubs.filter((club) =>
+              (nextAccess.clubs ?? []).some(
+                (membership) =>
+                  membership.studio_id === club.id &&
+                  membership.permissions.includes(
+                    "booking_settings.view",
+                  ),
+              ),
+            );
+
+      setClubs(allowedClubs);
 
       setStudioId((current) =>
-        current && next.some((club) => club.id === current)
+        current && allowedClubs.some((club) => club.id === current)
           ? current
-          : next.find((club) => club.is_active)?.id ?? "",
+          : allowedClubs.find((club) => club.is_active)?.id ??
+            allowedClubs[0]?.id ??
+            "",
       );
     } catch (e) {
+      setAccess(null);
+      setClubs([]);
+      setStudioId("");
+
       setError(
         e instanceof Error
           ? e.message
-          : "Ошибка загрузки клубов.",
+          : "Ошибка загрузки административных данных.",
       );
     } finally {
+      setLoadingAccess(false);
       setLoadingClubs(false);
     }
   }, []);
 
   const loadSettings = useCallback(async () => {
-    if (!studioId) {
+    if (!studioId || !canView(studioId)) {
       setSettings(null);
       return;
     }
@@ -136,11 +256,11 @@ export default function BookingSettingsPage() {
     } finally {
       setLoadingSettings(false);
     }
-  }, [studioId]);
+  }, [studioId, canView]);
 
   useEffect(() => {
-    void loadClubs();
-  }, [loadClubs]);
+    void loadAccessAndClubs();
+  }, [loadAccessAndClubs]);
 
   useEffect(() => {
     void loadSettings();
@@ -150,6 +270,8 @@ export default function BookingSettingsPage() {
     key: K,
     value: Settings[K],
   ) {
+    if (!selectedCanManage) return;
+
     setSettings((current) =>
       current ? { ...current, [key]: value } : current,
     );
@@ -158,7 +280,7 @@ export default function BookingSettingsPage() {
   }
 
   async function save() {
-    if (!settings || saving) return;
+    if (!settings || saving || !selectedCanManage) return;
 
     const discountText = extensionDiscountInput.trim();
     const discount = Number(discountText);
@@ -228,9 +350,7 @@ export default function BookingSettingsPage() {
     }
   }
 
-  const activeClub = clubs.find(
-    (club) => club.id === studioId,
-  );
+  const pageLoading = loadingAccess || loadingClubs;
 
   return (
     <main className="min-h-screen bg-[#0b0914] px-4 py-8 text-white sm:px-8">
@@ -239,7 +359,7 @@ export default function BookingSettingsPage() {
           href="/admin"
           className="text-sm text-violet-300 transition hover:text-violet-200"
         >
-          ← Панель владельца
+          ← Панель управления
         </Link>
 
         <header className="mt-6">
@@ -279,17 +399,21 @@ export default function BookingSettingsPage() {
 
             <select
               value={studioId}
-              onChange={(e) => setStudioId(e.target.value)}
-              disabled={loadingClubs || clubs.length === 0}
+              onChange={(e) => {
+                setStudioId(e.target.value);
+                setSettings(null);
+                setMessage("");
+              }}
+              disabled={pageLoading || visibleClubs.length === 0}
               className={inputClass}
             >
               <option value="">
-                {loadingClubs
+                {pageLoading
                   ? "Загружаем клубы…"
                   : "Выберите клуб"}
               </option>
 
-              {clubs.map((club) => (
+              {visibleClubs.map((club) => (
                 <option key={club.id} value={club.id}>
                   {club.name}
                   {club.is_active ? "" : " (отключён)"}
@@ -298,9 +422,10 @@ export default function BookingSettingsPage() {
             </select>
           </label>
 
-          {!loadingClubs && clubs.length === 0 && (
+          {!pageLoading && visibleClubs.length === 0 && (
             <p className="mt-3 text-sm text-amber-200/80">
-              Сначала создайте клуб в разделе «Города и клубы».
+              Нет клубов, для которых у вас есть разрешение
+              на просмотр настроек бронирования.
             </p>
           )}
         </section>
@@ -315,6 +440,13 @@ export default function BookingSettingsPage() {
 
         {settings && !loadingSettings && (
           <>
+            {!selectedCanManage && (
+              <p className="mt-6 rounded-xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm text-amber-200">
+                Режим просмотра. Для изменения настроек требуется
+                разрешение booking_settings.manage.
+              </p>
+            )}
+
             <section className={`${cardClass} mt-6`}>
               <h2 className="text-xl font-semibold">
                 Правила календаря
@@ -345,6 +477,7 @@ export default function BookingSettingsPage() {
                     max={365}
                     step={1}
                     value={settings.booking_horizon_days}
+                    disabled={!selectedCanManage}
                     onChange={(e) =>
                       update(
                         "booking_horizon_days",
@@ -364,6 +497,7 @@ export default function BookingSettingsPage() {
                     max={10080}
                     step={5}
                     value={settings.minimum_notice_minutes}
+                    disabled={!selectedCanManage}
                     onChange={(e) =>
                       update(
                         "minimum_notice_minutes",
@@ -396,6 +530,7 @@ export default function BookingSettingsPage() {
                 <input
                   type="checkbox"
                   checked={settings.allow_same_day_booking}
+                  disabled={!selectedCanManage}
                   onChange={(e) =>
                     update(
                       "allow_same_day_booking",
@@ -435,6 +570,7 @@ export default function BookingSettingsPage() {
                 <input
                   type="checkbox"
                   checked={settings.extension_offer_enabled}
+                  disabled={!selectedCanManage}
                   onChange={(e) =>
                     update(
                       "extension_offer_enabled",
@@ -466,6 +602,7 @@ export default function BookingSettingsPage() {
                   pattern="[0-9]*"
                   maxLength={2}
                   value={extensionDiscountInput}
+                  disabled={!selectedCanManage}
                   onChange={(e) => {
                     setExtensionDiscountInput(
                       e.target.value.replace(/\D/g, ""),
@@ -482,25 +619,27 @@ export default function BookingSettingsPage() {
               </label>
             </section>
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => void save()}
-                disabled={saving}
-                className="rounded-xl bg-violet-500 px-6 py-3 font-semibold transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? "Сохраняем…" : "Сохранить настройки"}
-              </button>
+            {selectedCanManage && (
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => void save()}
+                  disabled={saving}
+                  className="rounded-xl bg-violet-500 px-6 py-3 font-semibold transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {saving ? "Сохраняем…" : "Сохранить настройки"}
+                </button>
 
-              <button
-                type="button"
-                onClick={() => void loadSettings()}
-                disabled={saving || loadingSettings}
-                className="rounded-xl border border-white/15 px-5 py-3 text-sm hover:bg-white/5 disabled:opacity-50"
-              >
-                Отменить изменения
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => void loadSettings()}
+                  disabled={saving || loadingSettings}
+                  className="rounded-xl border border-white/15 px-5 py-3 text-sm hover:bg-white/5 disabled:opacity-50"
+                >
+                  Отменить изменения
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
