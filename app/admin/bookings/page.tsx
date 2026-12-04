@@ -16,34 +16,38 @@ type Club = {
   is_active: boolean;
 };
 
+type ClubAccess = {
+  studio_id: string;
+  membership_type: "club_owner" | "staff";
+  permissions: string[];
+};
+
+type AdminAccess = {
+  is_super_owner: boolean;
+  clubs: ClubAccess[];
+};
+
 type Booking = {
   id: string;
   client_phone: string | null;
-
   table_id: string;
   table_name: string;
-
   studio_id: string | null;
   studio_name: string;
   studio_address: string | null;
   timezone: string;
-
   start_at: string;
   end_at: string;
-
   status: string;
   effective_status: string;
-
   payment_status: string | null;
   price_rub: number | null;
   financial_data_visible: boolean;
   payment_status_visible: boolean;
-
   payment_provider: string | null;
   hold_expires_at: string | null;
   payment_started: boolean;
   customer_comment: string | null;
-
   created_at: string;
   updated_at: string;
 };
@@ -138,19 +142,14 @@ function statusLabel(status: string) {
   switch (status) {
     case "pending_payment":
       return "Временный резерв";
-
     case "confirmed":
       return "Подтверждена";
-
     case "expired":
       return "Резерв истёк";
-
     case "cancelled":
       return "Отменена";
-
     case "completed":
       return "Завершена";
-
     default:
       return status || "Неизвестно";
   }
@@ -160,17 +159,13 @@ function statusClass(status: string) {
   switch (status) {
     case "pending_payment":
       return "border-amber-300/20 bg-amber-300/10 text-amber-200";
-
     case "confirmed":
       return "border-emerald-300/20 bg-emerald-300/10 text-emerald-200";
-
     case "expired":
     case "cancelled":
       return "border-white/10 bg-white/5 text-white/50";
-
     case "completed":
       return "border-sky-300/20 bg-sky-300/10 text-sky-200";
-
     default:
       return "border-white/10 bg-white/5 text-white/60";
   }
@@ -180,16 +175,12 @@ function paymentLabel(status: string) {
   switch (status) {
     case "succeeded":
       return "Оплачено";
-
     case "cancelled":
       return "Платёж отменён";
-
     case "failed":
       return "Ошибка оплаты";
-
     case "pending":
       return "Ожидает оплаты";
-
     default:
       return status || "Неизвестно";
   }
@@ -197,6 +188,8 @@ function paymentLabel(status: string) {
 
 export default function AdminBookingsPage() {
   const [clubs, setClubs] = useState<Club[]>([]);
+  const [adminAccess, setAdminAccess] =
+    useState<AdminAccess | null>(null);
   const [studioId, setStudioId] = useState("all");
 
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -235,25 +228,90 @@ export default function AdminBookingsPage() {
   const loadClubs = useCallback(async () => {
     setLoadingClubs(true);
     setError("");
+    setAdminAccess(null);
 
     try {
-      const response = await fetch("/api/admin/clubs", {
-        cache: "no-store",
-        credentials: "same-origin",
-      });
+      const [clubsResponse, accessResponse] =
+        await Promise.all([
+          fetch("/api/admin/clubs", {
+            cache: "no-store",
+            credentials: "same-origin",
+          }),
+          fetch("/api/admin/access", {
+            cache: "no-store",
+            credentials: "same-origin",
+          }),
+        ]);
 
-      const data = await response.json().catch(() => ({}));
+      const [clubsData, accessData] = await Promise.all([
+        clubsResponse.json().catch(() => ({})),
+        accessResponse.json().catch(() => ({})),
+      ]);
 
-      if (!response.ok) {
+      if (!clubsResponse.ok) {
         throw new Error(
-          data.error || "Не удалось загрузить список клубов.",
+          clubsData.error || "Не удалось загрузить список клубов.",
         );
       }
 
-      setClubs(
-        Array.isArray(data.clubs) ? data.clubs : [],
-      );
+      if (!accessResponse.ok) {
+        throw new Error(
+          accessData.error ||
+            "Не удалось загрузить административные разрешения.",
+        );
+      }
+
+      if (
+        !Array.isArray(accessData.clubs) ||
+        typeof accessData.is_super_owner !== "boolean"
+      ) {
+        throw new Error(
+          "Сервер вернул некорректные данные разрешений.",
+        );
+      }
+
+      const nextAccess: AdminAccess = {
+        is_super_owner: accessData.is_super_owner,
+        clubs: accessData.clubs.map((club: ClubAccess) => ({
+          studio_id: club.studio_id,
+          membership_type: club.membership_type,
+          permissions: Array.isArray(club.permissions)
+            ? club.permissions
+            : [],
+        })),
+      };
+
+      const allClubs: Club[] = Array.isArray(clubsData.clubs)
+        ? clubsData.clubs
+        : [];
+
+      const permittedClubs = nextAccess.is_super_owner
+        ? allClubs
+        : allClubs.filter((club) =>
+            nextAccess.clubs.some(
+              (membership) =>
+                membership.studio_id === club.id &&
+                membership.permissions.includes("bookings.view"),
+            ),
+          );
+
+      setAdminAccess(nextAccess);
+      setClubs(permittedClubs);
+
+      setStudioId((current) => {
+        if (
+          current === "all" ||
+          permittedClubs.some((club) => club.id === current)
+        ) {
+          return current;
+        }
+
+        return "all";
+      });
     } catch (loadError) {
+      setClubs([]);
+      setAdminAccess(null);
+
       setError(
         loadError instanceof Error
           ? loadError.message
@@ -264,8 +322,33 @@ export default function AdminBookingsPage() {
     }
   }, []);
 
+  const hasPermission = useCallback(
+    (studioIdValue: string | null, permission: string) => {
+      if (!adminAccess || !studioIdValue) {
+        return false;
+      }
+
+      if (adminAccess.is_super_owner) {
+        return true;
+      }
+
+      const membership = adminAccess.clubs.find(
+        (club) => club.studio_id === studioIdValue,
+      );
+
+      return membership?.permissions.includes(permission) ?? false;
+    },
+    [adminAccess],
+  );
+
   const loadBookings = useCallback(async () => {
     if (loadingClubs) return;
+
+    if (!adminAccess) {
+      setBookings([]);
+      setLoadingBookings(false);
+      return;
+    }
 
     setLoadingBookings(true);
     setError("");
@@ -289,8 +372,7 @@ export default function AdminBookingsPage() {
 
       if (!response.ok) {
         throw new Error(
-          data.error ||
-            "Не удалось загрузить бронирования.",
+          data.error || "Не удалось загрузить бронирования.",
         );
       }
 
@@ -310,7 +392,7 @@ export default function AdminBookingsPage() {
     } finally {
       setLoadingBookings(false);
     }
-  }, [studioId, loadingClubs]);
+  }, [studioId, loadingClubs, adminAccess]);
 
   useEffect(() => {
     void loadClubs();
@@ -322,6 +404,7 @@ export default function AdminBookingsPage() {
 
   async function cancelBooking(booking: Booking) {
     if (
+      !hasPermission(booking.studio_id, "bookings.cancel") ||
       booking.effective_status !== "pending_payment" ||
       booking.payment_started
     ) {
@@ -378,6 +461,7 @@ export default function AdminBookingsPage() {
 
   async function openTableChange(booking: Booking) {
     if (
+      !hasPermission(booking.studio_id, "bookings.change_table") ||
       !["pending_payment", "confirmed"].includes(
         booking.effective_status,
       )
@@ -440,6 +524,7 @@ export default function AdminBookingsPage() {
 
   async function changeBookingTable(booking: Booking) {
     if (
+      !hasPermission(booking.studio_id, "bookings.change_table") ||
       !selectedTableId ||
       changingTableId ||
       !["pending_payment", "confirmed"].includes(
@@ -605,10 +690,8 @@ export default function AdminBookingsPage() {
             </h1>
 
             <p className="mt-3 max-w-3xl text-sm leading-6 text-white/60">
-              Временный резерв действует до указанного срока.
-              Сейчас платёжный провайдер ещё не подключён, поэтому
-              резерв не считается оплаченным и сам по себе не даёт
-              доступ в студию.
+              Временный резерв не считается оплаченным и сам по себе
+              не даёт доступ в студию.
             </p>
           </div>
 
@@ -777,258 +860,284 @@ export default function AdminBookingsPage() {
             )}
 
           {!loadingBookings &&
-            visibleBookings.map((booking) => (
-              <article key={booking.id} className={cardClass}>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <p className="text-xs text-white/45">
-                      {formatDateTime(
-                        booking.start_at,
-                        booking.timezone,
-                      )}
-                    </p>
+            visibleBookings.map((booking) => {
+              const canChangeTable = hasPermission(
+                booking.studio_id,
+                "bookings.change_table",
+              );
 
-                    <h2 className="mt-1 text-lg font-semibold">
-                      {booking.studio_name} · {booking.table_name}
-                    </h2>
+              const canTransfer = hasPermission(
+                booking.studio_id,
+                "bookings.transfer",
+              );
 
-                    <p className="mt-1 text-sm text-white/55">
-                      До{" "}
-                      {formatDateTime(
-                        booking.end_at,
-                        booking.timezone,
-                      )}
-                    </p>
-                  </div>
+              const canCancel = hasPermission(
+                booking.studio_id,
+                "bookings.cancel",
+              );
 
-                  <span
-                    className={`inline-flex w-fit rounded-full border px-3 py-1.5 text-xs font-medium ${statusClass(booking.effective_status)}`}
-                  >
-                    {statusLabel(booking.effective_status)}
-                  </span>
-                </div>
-
-                <div className="mt-5 grid gap-4 border-t border-white/10 pt-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <div>
-                    <p className="text-xs text-white/40">
-                      Телефон клиента
-                    </p>
-                    <p className="mt-1 text-sm font-medium">
-                      {booking.client_phone || "Нет разрешения на просмотр"}
-                    </p>
-                  </div>
-
-                  {(booking.financial_data_visible ||
-                    booking.payment_status_visible) && (
+              return (
+                <article key={booking.id} className={cardClass}>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div>
-                      <p className="text-xs text-white/40">
-                        Платёжная информация
+                      <p className="text-xs text-white/45">
+                        {formatDateTime(
+                          booking.start_at,
+                          booking.timezone,
+                        )}
                       </p>
 
-                      {booking.financial_data_visible && (
-                        <p className="mt-1 text-sm font-medium">
-                          {booking.price_rub !== null
-                            ? formatRubles(booking.price_rub)
-                            : "Стоимость недоступна"}
-                        </p>
-                      )}
+                      <h2 className="mt-1 text-lg font-semibold">
+                        {booking.studio_name} · {booking.table_name}
+                      </h2>
 
-                      {booking.payment_status_visible && (
-                        <p className="mt-1 text-xs text-white/40">
-                          {booking.payment_status
-                            ? paymentLabel(booking.payment_status)
-                            : "Статус оплаты недоступен"}
-                        </p>
-                      )}
+                      <p className="mt-1 text-sm text-white/55">
+                        До{" "}
+                        {formatDateTime(
+                          booking.end_at,
+                          booking.timezone,
+                        )}
+                      </p>
                     </div>
-                  )}
 
-                  <div>
-                    <p className="text-xs text-white/40">
-                      Адрес
-                    </p>
-                    <p className="mt-1 text-sm">
-                      {booking.studio_address || "Не указан"}
-                    </p>
-                  </div>
-
-                  <div>
-                    <p className="text-xs text-white/40">
-                      Создана
-                    </p>
-                    <p className="mt-1 text-sm">
-                      {formatDateTime(
-                        booking.created_at,
-                        booking.timezone,
-                      )}
-                    </p>
-                  </div>
-                </div>
-
-                {booking.customer_comment && (
-                  <div className="mt-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.06] px-4 py-3">
-                    <p className="text-xs font-semibold text-violet-200">
-                      Комментарий клиента
-                    </p>
-                    <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-white/85">
-                      {booking.customer_comment}
-                    </p>
-                  </div>
-                )}
-
-                {booking.effective_status === "pending_payment" &&
-                  booking.hold_expires_at && (
-                    <p className="mt-4 rounded-xl border border-amber-300/15 bg-amber-300/[0.06] px-4 py-3 text-sm text-amber-100/85">
-                      Временный резерв действует до{" "}
-                      {formatDateTime(
-                        booking.hold_expires_at,
-                        booking.timezone,
-                      )}
-                      . Это не подтверждённая оплата.
-                    </p>
-                  )}
-
-                {["pending_payment", "confirmed"].includes(
-                  booking.effective_status,
-                ) && (
-                  <div className="mt-4 border-t border-white/10 pt-4">
-                    <button
-                      type="button"
-                      onClick={() => void openTableChange(booking)}
-                      disabled={
-                        loadingTableOptionsId === booking.id ||
-                        changingTableId === booking.id
-                      }
-                      className="rounded-xl border border-violet-300/25 px-4 py-2.5 text-sm font-medium text-violet-200 transition hover:bg-violet-300/10 disabled:cursor-not-allowed disabled:opacity-50"
+                    <span
+                      className={`inline-flex w-fit rounded-full border px-3 py-1.5 text-xs font-medium ${statusClass(booking.effective_status)}`}
                     >
-                      {loadingTableOptionsId === booking.id
-                        ? "Загружаем столы…"
-                        : tableChangeBookingId === booking.id
-                          ? "Закрыть выбор стола"
-                          : "Изменить стол"}
-                    </button>
+                      {statusLabel(booking.effective_status)}
+                    </span>
+                  </div>
 
-                    {tableChangeBookingId === booking.id && (
-                      <div className="mt-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.04] p-4">
-                        <p className="text-sm font-semibold">
-                          Выбор нового стола
+                  <div className="mt-5 grid gap-4 border-t border-white/10 pt-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div>
+                      <p className="text-xs text-white/40">
+                        Телефон клиента
+                      </p>
+                      <p className="mt-1 text-sm font-medium">
+                        {booking.client_phone ||
+                          "Нет разрешения на просмотр"}
+                      </p>
+                    </div>
+
+                    {(booking.financial_data_visible ||
+                      booking.payment_status_visible) && (
+                      <div>
+                        <p className="text-xs text-white/40">
+                          Платёжная информация
                         </p>
 
-                        <p className="mt-1 text-xs leading-5 text-white/50">
-                          Доступны только свободные столы этого же
-                          клуба на время выбранного бронирования.
-                          Дата, время и стоимость не изменятся.
-                        </p>
-
-                        {loadingTableOptionsId === booking.id ? (
-                          <p className="mt-4 text-sm text-white/55">
-                            Загружаем список столов…
+                        {booking.financial_data_visible && (
+                          <p className="mt-1 text-sm font-medium">
+                            {booking.price_rub !== null
+                              ? formatRubles(booking.price_rub)
+                              : "Стоимость недоступна"}
                           </p>
-                        ) : (
-                          <>
-                            <label className="mt-4 block text-sm">
-                              Новый стол
-                              <select
-                                value={selectedTableId}
-                                onChange={(event) =>
-                                  setSelectedTableId(event.target.value)
-                                }
-                                className={inputClass}
-                                disabled={changingTableId === booking.id}
-                              >
-                                <option value="">
-                                  Выберите свободный стол
-                                </option>
+                        )}
 
-                                {tableOptions
-                                  .filter(
-                                    (table) => table.is_available,
-                                  )
-                                  .map((table) => (
-                                    <option
-                                      key={table.id}
-                                      value={table.id}
-                                    >
-                                      {table.name}
-                                    </option>
-                                  ))}
-                              </select>
-                            </label>
-
-                            {tableOptions.filter(
-                              (table) => table.is_available,
-                            ).length === 0 && (
-                              <p className="mt-3 text-sm text-amber-200/80">
-                                Свободных столов на это время нет.
-                              </p>
-                            )}
-
-                            <div className="mt-4 flex flex-wrap gap-3">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void changeBookingTable(booking)
-                                }
-                                disabled={
-                                  !selectedTableId ||
-                                  changingTableId === booking.id
-                                }
-                                className="rounded-xl bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
-                              >
-                                {changingTableId === booking.id
-                                  ? "Изменяем стол…"
-                                  : "Подтвердить смену стола"}
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setTableChangeBookingId(null);
-                                  setTableOptions([]);
-                                  setSelectedTableId("");
-                                }}
-                                disabled={changingTableId === booking.id}
-                                className="rounded-xl border border-white/15 px-4 py-2.5 text-sm text-white/70 transition hover:bg-white/5 disabled:opacity-50"
-                              >
-                                Отмена
-                              </button>
-                            </div>
-                          </>
+                        {booking.payment_status_visible && (
+                          <p className="mt-1 text-xs text-white/40">
+                            {booking.payment_status
+                              ? paymentLabel(booking.payment_status)
+                              : "Статус оплаты недоступен"}
+                          </p>
                         )}
                       </div>
                     )}
+
+                    <div>
+                      <p className="text-xs text-white/40">
+                        Адрес
+                      </p>
+                      <p className="mt-1 text-sm">
+                        {booking.studio_address || "Не указан"}
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="text-xs text-white/40">
+                        Создана
+                      </p>
+                      <p className="mt-1 text-sm">
+                        {formatDateTime(
+                          booking.created_at,
+                          booking.timezone,
+                        )}
+                      </p>
+                    </div>
                   </div>
-                )}
 
-                <OwnerBookingTransfer
-                  bookingId={booking.id}
-                  effectiveStatus={booking.effective_status}
-                  onComplete={() => void loadBookings()}
-                />
-
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-                  <p className="text-xs text-white/35">
-                    ID: {booking.id}
-                  </p>
+                  {booking.customer_comment && (
+                    <div className="mt-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.06] px-4 py-3">
+                      <p className="text-xs font-semibold text-violet-200">
+                        Комментарий клиента
+                      </p>
+                      <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-white/85">
+                        {booking.customer_comment}
+                      </p>
+                    </div>
+                  )}
 
                   {booking.effective_status === "pending_payment" &&
-                    !booking.payment_started && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void cancelBooking(booking)
-                        }
-                        disabled={cancellingId === booking.id}
-                        className="rounded-xl border border-red-300/20 px-4 py-2.5 text-sm font-medium text-red-200 transition hover:bg-red-300/10 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {cancellingId === booking.id
-                          ? "Отменяем…"
-                          : "Отменить временный резерв"}
-                      </button>
+                    booking.hold_expires_at && (
+                      <p className="mt-4 rounded-xl border border-amber-300/15 bg-amber-300/[0.06] px-4 py-3 text-sm text-amber-100/85">
+                        Временный резерв действует до{" "}
+                        {formatDateTime(
+                          booking.hold_expires_at,
+                          booking.timezone,
+                        )}
+                        . Это не подтверждённая оплата.
+                      </p>
                     )}
-                </div>
-              </article>
-            ))}
+
+                  {canChangeTable &&
+                    ["pending_payment", "confirmed"].includes(
+                      booking.effective_status,
+                    ) && (
+                      <div className="mt-4 border-t border-white/10 pt-4">
+                        <button
+                          type="button"
+                          onClick={() => void openTableChange(booking)}
+                          disabled={
+                            loadingTableOptionsId === booking.id ||
+                            changingTableId === booking.id
+                          }
+                          className="rounded-xl border border-violet-300/25 px-4 py-2.5 text-sm font-medium text-violet-200 transition hover:bg-violet-300/10 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {loadingTableOptionsId === booking.id
+                            ? "Загружаем столы…"
+                            : tableChangeBookingId === booking.id
+                              ? "Закрыть выбор стола"
+                              : "Изменить стол"}
+                        </button>
+
+                        {tableChangeBookingId === booking.id && (
+                          <div className="mt-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.04] p-4">
+                            <p className="text-sm font-semibold">
+                              Выбор нового стола
+                            </p>
+
+                            <p className="mt-1 text-xs leading-5 text-white/50">
+                              Доступны только свободные столы этого же
+                              клуба на время выбранного бронирования.
+                              Дата, время и стоимость не изменятся.
+                            </p>
+
+                            {loadingTableOptionsId === booking.id ? (
+                              <p className="mt-4 text-sm text-white/55">
+                                Загружаем список столов…
+                              </p>
+                            ) : (
+                              <>
+                                <label className="mt-4 block text-sm">
+                                  Новый стол
+                                  <select
+                                    value={selectedTableId}
+                                    onChange={(event) =>
+                                      setSelectedTableId(
+                                        event.target.value,
+                                      )
+                                    }
+                                    className={inputClass}
+                                    disabled={
+                                      changingTableId === booking.id
+                                    }
+                                  >
+                                    <option value="">
+                                      Выберите свободный стол
+                                    </option>
+
+                                    {tableOptions
+                                      .filter(
+                                        (table) => table.is_available,
+                                      )
+                                      .map((table) => (
+                                        <option
+                                          key={table.id}
+                                          value={table.id}
+                                        >
+                                          {table.name}
+                                        </option>
+                                      ))}
+                                  </select>
+                                </label>
+
+                                {tableOptions.filter(
+                                  (table) => table.is_available,
+                                ).length === 0 && (
+                                  <p className="mt-3 text-sm text-amber-200/80">
+                                    Свободных столов на это время нет.
+                                  </p>
+                                )}
+
+                                <div className="mt-4 flex flex-wrap gap-3">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void changeBookingTable(booking)
+                                    }
+                                    disabled={
+                                      !selectedTableId ||
+                                      changingTableId === booking.id
+                                    }
+                                    className="rounded-xl bg-violet-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    {changingTableId === booking.id
+                                      ? "Изменяем стол…"
+                                      : "Подтвердить смену стола"}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTableChangeBookingId(null);
+                                      setTableOptions([]);
+                                      setSelectedTableId("");
+                                    }}
+                                    disabled={
+                                      changingTableId === booking.id
+                                    }
+                                    className="rounded-xl border border-white/15 px-4 py-2.5 text-sm text-white/70 transition hover:bg-white/5 disabled:opacity-50"
+                                  >
+                                    Отмена
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                  {canTransfer && (
+                    <OwnerBookingTransfer
+                      bookingId={booking.id}
+                      effectiveStatus={booking.effective_status}
+                      onComplete={() => void loadBookings()}
+                    />
+                  )}
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+                    <p className="text-xs text-white/35">
+                      ID: {booking.id}
+                    </p>
+
+                    {canCancel &&
+                      booking.effective_status === "pending_payment" &&
+                      !booking.payment_started && (
+                        <button
+                          type="button"
+                          onClick={() => void cancelBooking(booking)}
+                          disabled={cancellingId === booking.id}
+                          className="rounded-xl border border-red-300/20 px-4 py-2.5 text-sm font-medium text-red-200 transition hover:bg-red-300/10 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {cancellingId === booking.id
+                            ? "Отменяем…"
+                            : "Отменить временный резерв"}
+                        </button>
+                      )}
+                  </div>
+                </article>
+              );
+            })}
         </section>
 
         <p className="mt-6 text-xs leading-5 text-white/35">
