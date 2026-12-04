@@ -4,14 +4,16 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 
-type ProfileResponse = {
-  profile?: {
-    role?: "owner" | "staff" | "customer";
-  };
-  adminAccess?: {
-    available?: boolean;
-    role?: "super_owner" | "club_owner" | "staff" | null;
-  };
+type AdminAccessResponse = {
+  success?: boolean;
+  role?: "super_owner" | "club_owner" | "staff";
+  is_super_owner?: boolean;
+  platform_permissions?: string[];
+  clubs?: Array<{
+    studio_id: string;
+    membership_type: "club_owner" | "staff";
+    permissions: string[];
+  }>;
 };
 
 export default function AdminLayout({
@@ -19,41 +21,50 @@ export default function AdminLayout({
 }: {
   children: ReactNode;
 }) {
-  const [canSeePlatformLinks, setCanSeePlatformLinks] =
-    useState(false);
+  const [access, setAccess] =
+    useState<AdminAccessResponse | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
     async function loadAccess() {
       try {
-        const response = await fetch("/api/account/profile", {
+        const response = await fetch("/api/admin/access", {
+          method: "GET",
           cache: "no-store",
           credentials: "same-origin",
+          headers: {
+            Accept: "application/json",
+          },
         });
 
-        if (!response.ok) return;
+        if (!response.ok) {
+          if (!cancelled) {
+            setAccess(null);
+          }
+          return;
+        }
 
-        const data = (await response.json()) as ProfileResponse;
+        const data =
+          (await response.json()) as AdminAccessResponse;
 
-        const adminAccess = data.adminAccess;
-
-        const isNewSuperOwner =
-          adminAccess?.available === true &&
-          adminAccess.role === "super_owner";
-
-        const isLegacyOwner =
-          adminAccess?.available !== true &&
-          data.profile?.role === "owner";
+        if (
+          !data.success ||
+          !Array.isArray(data.platform_permissions) ||
+          !Array.isArray(data.clubs)
+        ) {
+          if (!cancelled) {
+            setAccess(null);
+          }
+          return;
+        }
 
         if (!cancelled) {
-          setCanSeePlatformLinks(
-            isNewSuperOwner || isLegacyOwner,
-          );
+          setAccess(data);
         }
       } catch {
         if (!cancelled) {
-          setCanSeePlatformLinks(false);
+          setAccess(null);
         }
       }
     }
@@ -65,6 +76,36 @@ export default function AdminLayout({
     };
   }, []);
 
+  const isSuperOwner =
+    access?.role === "super_owner" ||
+    access?.is_super_owner === true;
+
+  const platformPermissions = new Set(
+    access?.platform_permissions ?? [],
+  );
+
+  const hasClubPermission = (permission: string) => {
+    if (isSuperOwner) {
+      return true;
+    }
+
+    return (
+      access?.clubs?.some((club) =>
+        club.permissions.includes(permission),
+      ) ?? false
+    );
+  };
+
+  const canSeePasses =
+    platformPermissions.has("passes.plans.manage");
+
+  const canSeeServices =
+    hasClubPermission("services.view");
+
+  const canSeeDiscounts =
+    platformPermissions.has("discounts.network.manage") &&
+    platformPermissions.has("discounts.review");
+
   return (
     <div className="min-h-screen bg-[#090B18]">
       <nav className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 pb-3 pt-4 sm:px-6">
@@ -75,29 +116,31 @@ export default function AdminLayout({
           Административная панель
         </Link>
 
-        {canSeePlatformLinks && (
-          <>
-            <Link
-              href="/admin/passes"
-              className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs text-violet-100 hover:bg-violet-400/[0.08]"
-            >
-              Абонементы
-            </Link>
+        {canSeePasses && (
+          <Link
+            href="/admin/passes"
+            className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs text-violet-100 hover:bg-violet-400/[0.08]"
+          >
+            Абонементы
+          </Link>
+        )}
 
-            <Link
-              href="/admin/services"
-              className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs text-violet-100 hover:bg-violet-400/[0.08]"
-            >
-              Дополнительные услуги
-            </Link>
+        {canSeeServices && (
+          <Link
+            href="/admin/services"
+            className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs text-violet-100 hover:bg-violet-400/[0.08]"
+          >
+            Дополнительные услуги
+          </Link>
+        )}
 
-            <Link
-              href="/admin/discounts"
-              className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs text-violet-100 hover:bg-violet-400/[0.08]"
-            >
-              Скидки и промокоды
-            </Link>
-          </>
+        {canSeeDiscounts && (
+          <Link
+            href="/admin/discounts"
+            className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs text-violet-100 hover:bg-violet-400/[0.08]"
+          >
+            Скидки и промокоды
+          </Link>
         )}
       </nav>
 
