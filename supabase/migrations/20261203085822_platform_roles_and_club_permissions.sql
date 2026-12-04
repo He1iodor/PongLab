@@ -4042,7 +4042,7 @@ BEGIN
                    'audit_staff_notification_change',
                    'audit_staff_permission_template_change',
                    'audit_staff_permission_template_item_change',
-                                     'admin_set_staff_membership',
+                   'admin_set_staff_membership',
                    'admin_set_staff_permission',
                    'apply_staff_permission_template_internal',
                    'admin_apply_staff_permission_template',
@@ -4092,6 +4092,7 @@ GRANT EXECUTE ON FUNCTION
         uuid, uuid, uuid, text, text, text
     )
     TO service_role;
+
 GRANT EXECUTE ON FUNCTION
     public.admin_apply_staff_permission_template(
         uuid, uuid, uuid, uuid, text
@@ -4103,6 +4104,7 @@ GRANT EXECUTE ON FUNCTION
         uuid, uuid, uuid, uuid, text
     )
     TO service_role;
+
 GRANT EXECUTE ON FUNCTION
     public.admin_set_staff_notification_grant(
         uuid, uuid, uuid, text, text, boolean, boolean, text
