@@ -1,7 +1,7 @@
 
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 type AdminRole = "super_owner" | "club_owner" | "staff";
@@ -13,7 +13,7 @@ type Profile = {
   createdAt: string;
 };
 
-type AdminAccess = {
+type ProfileAdminAccess = {
   available: boolean;
   role: AdminRole | null;
   isSuperOwner: boolean;
@@ -21,6 +21,18 @@ type AdminAccess = {
     studio_id: string;
     membership_type: "club_owner" | "staff";
     status: "active";
+  }[];
+};
+
+type PermissionAccess = {
+  success?: boolean;
+  role?: AdminRole;
+  is_super_owner?: boolean;
+  platform_permissions?: string[];
+  clubs?: {
+    studio_id: string;
+    membership_type: "club_owner" | "staff";
+    permissions: string[];
   }[];
 };
 
@@ -34,79 +46,155 @@ type Screen =
   | "staff-dashboard"
   | "error";
 
-const dashboardItems: {
+type DashboardItem = {
   title: string;
   description: string;
-  href: string | null;
-  available: boolean;
-}[] = [
+  href: string;
+  permission: string;
+  platform?: boolean;
+};
+
+const dashboardItems: DashboardItem[] = [
   {
     title: "Бронирования",
-    description: "Просмотр, поиск и отмена временных резервов",
+    description: "Просмотр, поиск и работа с бронированиями клуба",
     href: "/admin/bookings",
-    available: true,
+    permission: "bookings.view",
   },
   {
     title: "Расписание",
     description: "Рабочие часы и исключения в расписании",
     href: "/admin/schedule",
-    available: true,
+    permission: "schedule.view",
   },
   {
     title: "Цены",
     description: "Тарифы и стоимость игровых слотов",
     href: "/admin/prices",
-    available: true,
+    permission: "prices.view",
+  },
+  {
+    title: "Настройки бронирования",
+    description: "Параметры слотов, резервирования и продления",
+    href: "/admin/booking-settings",
+    permission: "booking_settings.view",
+  },
+  {
+    title: "Клиенты",
+    description: "Клиентские профили и доступная история",
+    href: "/admin/customers",
+    permission: "clients.list.view",
+  },
+  {
+    title: "Оборудование",
+    description: "Состояние контроллеров и доступ к управлению",
+    href: "/admin/equipment",
+    permission: "equipment.view",
+  },
+  {
+    title: "Дополнительные услуги",
+    description: "Просмотр и настройка услуг клуба",
+    href: "/admin/services",
+    permission: "services.view",
+  },
+  {
+    title: "Города и клубы",
+    description: "Управление городами и клубами платформы",
+    href: "/admin/locations",
+    permission: "clubs.manage",
+    platform: true,
+  },
+];
+
+const legacyDashboardItems = [
+  {
+    title: "Бронирования",
+    description: "Просмотр, поиск и отмена временных резервов",
+    href: "/admin/bookings",
+  },
+  {
+    title: "Расписание",
+    description: "Рабочие часы и исключения в расписании",
+    href: "/admin/schedule",
+  },
+  {
+    title: "Цены",
+    description: "Тарифы и стоимость игровых слотов",
+    href: "/admin/prices",
   },
   {
     title: "Города и клубы",
     description: "Управление клубами и их параметрами",
     href: "/admin/locations",
-    available: true,
   },
   {
     title: "Настройки бронирования",
     description: "Длительности, шаг слотов и время удержания",
     href: "/admin/booking-settings",
-    available: true,
   },
   {
     title: "Клиенты",
     description: "Клиентские профили и история бронирований",
     href: "/admin/customers",
-    available: true,
-  },
-  {
-    title: "Оплаты",
-    description: "Статусы и история платежей",
-    href: null,
-    available: false,
-  },
-  {
-    title: "Оборудование",
-    description: "Состояние контроллеров и управление доступом",
-    href: null,
-    available: false,
   },
 ];
 
 export default function AdminPage() {
   const [screen, setScreen] = useState<Screen>("loading");
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [adminAccess, setAdminAccess] = useState<AdminAccess | null>(null);
+  const [adminAccess, setAdminAccess] =
+    useState<ProfileAdminAccess | null>(null);
+  const [permissionAccess, setPermissionAccess] =
+    useState<PermissionAccess | null>(null);
+  const [legacyMode, setLegacyMode] = useState(false);
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  async function loadPermissionAccess(): Promise<PermissionAccess> {
+    const response = await fetch("/api/admin/access", {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: {
+        Accept: "application/json",
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        "Не удалось загрузить административные разрешения.",
+      );
+    }
+
+    const data =
+      (await response.json()) as PermissionAccess;
+
+    if (
+      data.success !== true ||
+      !Array.isArray(data.platform_permissions) ||
+      !Array.isArray(data.clubs)
+    ) {
+      throw new Error(
+        "Сервер вернул некорректные административные разрешения.",
+      );
+    }
+
+    return data;
+  }
 
   useEffect(() => {
     let cancelled = false;
 
     async function checkAccess() {
       try {
-        const profileResponse = await fetch("/api/account/profile", {
-          cache: "no-store",
-          credentials: "same-origin",
-        });
+        const profileResponse = await fetch(
+          "/api/account/profile",
+          {
+            cache: "no-store",
+            credentials: "same-origin",
+          },
+        );
 
         if (profileResponse.status === 401) {
           if (!cancelled) setScreen("login-required");
@@ -122,7 +210,7 @@ export default function AdminPage() {
           | Profile
           | undefined;
         const currentAdminAccess = profileData.adminAccess as
-          | AdminAccess
+          | ProfileAdminAccess
           | undefined;
 
         if (!currentProfile) {
@@ -134,55 +222,60 @@ export default function AdminPage() {
         setProfile(currentProfile);
 
         if (
-          currentAdminAccess &&
-          currentAdminAccess.available === true
+          currentAdminAccess?.available === true &&
+          currentAdminAccess.role
         ) {
           setAdminAccess(currentAdminAccess);
 
-          switch (currentAdminAccess.role) {
-            case "super_owner": {
-              const statusResponse = await fetch(
-                "/api/admin/owner-status",
-                {
-                  cache: "no-store",
-                  credentials: "same-origin",
-                },
-              );
+          if (currentAdminAccess.role === "super_owner") {
+            const statusResponse = await fetch(
+              "/api/admin/owner-status",
+              {
+                cache: "no-store",
+                credentials: "same-origin",
+              },
+            );
 
-              if (cancelled) return;
+            if (cancelled) return;
 
-              if (statusResponse.ok) {
-                setScreen("dashboard");
-                return;
-              }
+            if (statusResponse.status === 401) {
+              setScreen("password");
+              return;
+            }
 
-              if (statusResponse.status === 401) {
-                setScreen("password");
-                return;
-              }
-
+            if (!statusResponse.ok) {
               throw new Error(
                 "Не удалось проверить доступ владельца платформы.",
               );
             }
 
-            case "club_owner":
-              setScreen("club-owner-dashboard");
-              return;
+            const permissions = await loadPermissionAccess();
 
-            case "staff":
-              setScreen("staff-dashboard");
-              return;
+            if (cancelled) return;
 
-            default:
-              setScreen("forbidden");
-              return;
+            setPermissionAccess(permissions);
+            setScreen("dashboard");
+            return;
           }
+
+          const permissions = await loadPermissionAccess();
+
+          if (cancelled) return;
+
+          setPermissionAccess(permissions);
+
+          setScreen(
+            currentAdminAccess.role === "club_owner"
+              ? "club-owner-dashboard"
+              : "staff-dashboard",
+          );
+          return;
         }
 
         // Совместимость со старой системой до активации
         // новой схемы ролей в Supabase.
         if (currentProfile.role === "staff") {
+          setLegacyMode(true);
           setScreen("staff-dashboard");
           return;
         }
@@ -203,6 +296,7 @@ export default function AdminPage() {
         if (cancelled) return;
 
         if (statusResponse.ok) {
+          setLegacyMode(true);
           setScreen("dashboard");
           return;
         }
@@ -215,10 +309,12 @@ export default function AdminPage() {
         throw new Error(
           "Не удалось проверить доступ владельца.",
         );
-      } catch {
+      } catch (error) {
         if (!cancelled) {
           setMessage(
-            "Не удалось связаться с сервером. Попробуйте обновить страницу.",
+            error instanceof Error
+              ? error.message
+              : "Не удалось связаться с сервером.",
           );
           setScreen("error");
         }
@@ -280,6 +376,19 @@ export default function AdminPage() {
       }
 
       setPassword("");
+
+      if (!legacyMode) {
+        try {
+          const permissions = await loadPermissionAccess();
+          setPermissionAccess(permissions);
+        } catch {
+          setMessage(
+            "Пароль принят, но разрешения платформы не загрузились. Обновите страницу.",
+          );
+          return;
+        }
+      }
+
       setScreen("dashboard");
     } catch {
       setMessage("Ошибка соединения. Попробуйте ещё раз.");
@@ -287,6 +396,45 @@ export default function AdminPage() {
       setSubmitting(false);
     }
   }
+
+  const allowedItems = useMemo(() => {
+    if (legacyMode) {
+      return legacyDashboardItems;
+    }
+
+    if (!permissionAccess) {
+      return [];
+    }
+
+    const platformPermissions = new Set(
+      permissionAccess.platform_permissions ?? [],
+    );
+
+    const isSuperOwner =
+      permissionAccess.role === "super_owner" ||
+      permissionAccess.is_super_owner === true;
+
+    const clubPermissions = new Set(
+      (permissionAccess.clubs ?? []).flatMap(
+        (club) => club.permissions,
+      ),
+    );
+
+    return dashboardItems.filter((item) => {
+      if (item.platform) {
+        return (
+          isSuperOwner ||
+          platformPermissions.has(item.permission)
+        );
+      }
+
+      if (isSuperOwner) {
+        return true;
+      }
+
+      return clubPermissions.has(item.permission);
+    });
+  }, [legacyMode, permissionAccess]);
 
   function renderPanel(title: string, description: string) {
     return (
@@ -445,153 +593,23 @@ export default function AdminPage() {
     );
   }
 
-  if (screen === "club-owner-dashboard") {
-    const clubCount = adminAccess?.memberships.filter(
-      (membership) =>
-        membership.membership_type === "club_owner" &&
-        membership.status === "active",
-    ).length ?? 0;
+  const isClubOwner = screen === "club-owner-dashboard";
+  const isStaff = screen === "staff-dashboard";
 
-    return (
-      <main className="min-h-screen bg-[#0b0914] px-5 py-8 text-white sm:px-8">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
-          <div>
-            <Link
-              href="/"
-              className="text-sm font-semibold tracking-[0.22em] text-violet-300"
-            >
-              PONGLAB
-            </Link>
+  const roleTitle = isClubOwner
+    ? "Панель владельца клуба"
+    : isStaff
+      ? "Панель сотрудника"
+      : "Панель управления";
 
-            <h1 className="mt-3 text-2xl font-semibold">
-              Панель владельца клуба
-            </h1>
+  const roleDescription = isClubOwner
+    ? "Разделы управления клубами, в которых у вас есть права владельца."
+    : isStaff
+      ? "Рабочие разделы, доступные по назначенным разрешениям."
+      : "Управление платформой PongLab.";
 
-            <p className="mt-1 text-sm text-white/50">
-              {profile
-                ? `Аккаунт: ${profile.phone}`
-                : "Клубная административная панель"}
-            </p>
-          </div>
-
-          <span className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1.5 text-xs text-emerald-200">
-            Телефон подтверждён
-          </span>
-        </header>
-
-        <section className="mt-8 max-w-3xl">
-          <h2 className="text-lg font-semibold">
-            Управление клубами
-          </h2>
-
-          <p className="mt-2 text-sm leading-6 text-white/60">
-            У вас есть права владельца назначенных клубов.
-            Доступ к операциям платформы и другим клубам
-            не предоставляется.
-          </p>
-
-          <div className="mt-6 rounded-2xl border border-white/10 bg-[#151121] p-5">
-            <h3 className="font-semibold">
-              Активные клубы
-            </h3>
-
-            <p className="mt-2 text-3xl font-semibold text-violet-300">
-              {clubCount}
-            </p>
-
-            <p className="mt-2 text-sm leading-6 text-white/55">
-              Количество клубов, в которых у вас есть роль
-              владельца.
-            </p>
-          </div>
-
-          <div className="mt-4 rounded-2xl border border-white/10 bg-[#151121] p-5">
-            <h3 className="font-semibold">
-              Подключение рабочих разделов
-            </h3>
-
-            <p className="mt-2 text-sm leading-6 text-white/55">
-              Бронирования, расписание, цены, сотрудники и
-              другие операции будут подключаться отдельно.
-              Каждый раздел получит собственную серверную
-              проверку разрешений. До этого момента панель
-              не выполняет операций изменения данных.
-            </p>
-          </div>
-
-          <Link
-            href="/"
-            className="mt-6 inline-flex rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#151121] transition hover:bg-violet-100"
-          >
-            Вернуться на сайт
-          </Link>
-        </section>
-      </main>
-    );
-  }
-
-  if (screen === "staff-dashboard") {
-    return (
-      <main className="min-h-screen bg-[#0b0914] px-5 py-8 text-white sm:px-8">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-6">
-          <div>
-            <Link
-              href="/"
-              className="text-sm font-semibold tracking-[0.22em] text-violet-300"
-            >
-              PONGLAB
-            </Link>
-
-            <h1 className="mt-3 text-2xl font-semibold">
-              Панель сотрудника
-            </h1>
-
-            <p className="mt-1 text-sm text-white/50">
-              {profile
-                ? `Аккаунт: ${profile.phone}`
-                : "Доступ сотрудника"}
-            </p>
-          </div>
-
-          <span className="rounded-full border border-emerald-300/20 bg-emerald-300/10 px-3 py-1.5 text-xs text-emerald-200">
-            Телефон подтверждён
-          </span>
-        </header>
-
-        <section className="mt-8 max-w-3xl">
-          <h2 className="text-lg font-semibold">
-            Рабочая панель
-          </h2>
-
-          <p className="mt-2 text-sm leading-6 text-white/60">
-            Вы вошли как сотрудник. Доступ к клубам и рабочим
-            операциям будет ограничен назначенными вам клубами.
-            Финансовые данные владельца здесь не отображаются.
-          </p>
-
-          <div className="mt-6 rounded-2xl border border-white/10 bg-[#151121] p-5">
-            <h3 className="font-semibold">
-              Рабочие функции
-            </h3>
-
-            <p className="mt-2 text-sm leading-6 text-white/55">
-              Раздел бронирований, расписание и управление
-              посещениями пока не подключены. До подключения
-              серверных проверок этот экран не предоставляет
-              операций изменения данных.
-            </p>
-          </div>
-
-          <Link
-            href="/"
-            className="mt-6 inline-flex rounded-xl bg-white px-5 py-3 text-sm font-semibold text-[#151121] transition hover:bg-violet-100"
-          >
-            Вернуться на сайт
-          </Link>
-        </section>
-      </main>
-    );
-  }
+  const activeMemberships =
+    permissionAccess?.clubs ?? [];
 
   return (
     <main className="min-h-screen bg-[#0b0914] px-5 py-8 text-white sm:px-8">
@@ -605,11 +623,13 @@ export default function AdminPage() {
           </Link>
 
           <h1 className="mt-3 text-2xl font-semibold">
-            Панель управления
+            {roleTitle}
           </h1>
 
           <p className="mt-1 text-sm text-white/50">
-            Владелец платформы
+            {profile
+              ? `Аккаунт: ${profile.phone}`
+              : "Административная панель"}
           </p>
         </div>
 
@@ -629,18 +649,29 @@ export default function AdminPage() {
 
       <section className="mt-8">
         <h2 className="text-lg font-semibold">
-          Управление PongLab
+          {isClubOwner || isStaff
+            ? "Ваши рабочие разделы"
+            : "Управление PongLab"}
         </h2>
 
         <p className="mt-2 max-w-2xl text-sm leading-6 text-white/60">
-          Здесь собраны основные настройки и рабочие разделы
-          управления платформой.
+          {roleDescription}
         </p>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {dashboardItems.map((item) => {
-            const cardContent = (
-              <>
+        {!legacyMode && (
+          <p className="mt-3 text-xs text-white/40">
+            Активных клубных назначений: {activeMemberships.length}
+          </p>
+        )}
+
+        {allowedItems.length > 0 ? (
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {allowedItems.map((item) => (
+              <Link
+                key={item.title}
+                href={item.href}
+                className="group rounded-2xl border border-white/10 bg-[#151121] p-5 transition hover:border-violet-300/30 hover:bg-[#1a1527]"
+              >
                 <h3 className="font-semibold">
                   {item.title}
                 </h3>
@@ -649,42 +680,24 @@ export default function AdminPage() {
                   {item.description}
                 </p>
 
-                <span
-                  className={
-                    item.available
-                      ? "mt-4 inline-block text-xs text-violet-300"
-                      : "mt-4 inline-block text-xs text-white/35"
-                  }
-                >
-                  {item.available
-                    ? "Открыть раздел →"
-                    : "Подключим следующим этапом"}
+                <span className="mt-4 inline-block text-xs text-violet-300">
+                  Открыть раздел →
                 </span>
-              </>
-            );
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-6 rounded-2xl border border-white/10 bg-[#151121] p-5">
+            <h3 className="font-semibold">
+              Нет доступных разделов
+            </h3>
 
-            if (item.available && item.href) {
-              return (
-                <Link
-                  key={item.title}
-                  href={item.href}
-                  className="group rounded-2xl border border-white/10 bg-[#151121] p-5 transition hover:border-violet-300/30 hover:bg-[#1a1527]"
-                >
-                  {cardContent}
-                </Link>
-              );
-            }
-
-            return (
-              <article
-                key={item.title}
-                className="rounded-2xl border border-white/10 bg-[#151121] p-5"
-              >
-                {cardContent}
-              </article>
-            );
-          })}
-        </div>
+            <p className="mt-2 text-sm leading-6 text-white/55">
+              Для этой учётной записи пока не назначены разрешения
+              на рабочие разделы. Обратитесь к владельцу платформы.
+            </p>
+          </div>
+        )}
       </section>
     </main>
   );
