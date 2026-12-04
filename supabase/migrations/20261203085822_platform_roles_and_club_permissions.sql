@@ -3188,8 +3188,7 @@ BEGIN
             'Actor, target user and studio are required';
     END IF;
 
-    IF NOT public.has_studio_permission(
-        IF NOT public.has_studio_permission(
+      IF NOT public.has_studio_permission(
         p_actor_user_id,
         p_studio_id,
         'staff.manage'
