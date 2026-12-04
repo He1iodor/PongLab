@@ -1,4 +1,3 @@
-```typescript
 import { NextRequest, NextResponse } from "next/server";
 import {
   requireStudioPermission,
@@ -666,4 +665,3 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
-```
