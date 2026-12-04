@@ -110,6 +110,14 @@ const dashboardItems: DashboardItem[] = [
     href: "/admin/locations",
     permission: "tables.view",
   },
+  
+  {
+    title: "Сотрудники",
+    description: "Управление доступом сотрудников и должностными шаблонами",
+    href: "/admin/staff",
+    permission: "staff.manage",
+  },
+
 ];
 
 const legacyDashboardItems = [
