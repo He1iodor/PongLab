@@ -3166,6 +3166,7 @@ $function$;
 -- 17. PROTECTED NOTIFICATION GRANT MANAGEMENT
 -- ============================================================
 
+
 CREATE OR REPLACE FUNCTION public.admin_set_staff_notification_grant(
     p_actor_user_id uuid,
     p_target_user_id uuid,
@@ -3184,6 +3185,7 @@ AS $function$
 DECLARE
     v_membership_type text;
     v_membership_status text;
+    v_existing_is_mandatory boolean;
     v_now timestamptz := clock_timestamp();
 BEGIN
     IF p_actor_user_id IS NULL
@@ -3194,7 +3196,7 @@ BEGIN
             'Actor, target user and studio are required';
     END IF;
 
-      IF NOT public.has_studio_permission(
+    IF NOT public.has_studio_permission(
         p_actor_user_id,
         p_studio_id,
         'staff.manage'
@@ -3241,6 +3243,7 @@ BEGIN
         RAISE EXCEPTION
             'Mandatory notification grant must be enabled';
     END IF;
+
     SELECT
         membership_type,
         status
@@ -3258,6 +3261,25 @@ BEGIN
     THEN
         RAISE EXCEPTION
             'Target must have an active staff membership';
+    END IF;
+
+    -- Lock the existing notification setting and protect
+    -- mandatory notifications from being disabled.
+    SELECT ng.is_mandatory
+    INTO v_existing_is_mandatory
+    FROM public.staff_notification_grants ng
+    WHERE ng.user_id = p_target_user_id
+      AND ng.studio_id = p_studio_id
+      AND ng.event_type = p_event_type
+      AND ng.channel = p_channel
+    FOR UPDATE;
+
+    IF FOUND
+       AND v_existing_is_mandatory
+       AND NOT p_enabled
+    THEN
+        RAISE EXCEPTION
+            'Mandatory notification cannot be disabled';
     END IF;
 
     INSERT INTO public.staff_notification_grants (
