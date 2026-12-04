@@ -104,6 +104,12 @@ const dashboardItems: DashboardItem[] = [
     permission: "clubs.manage",
     platform: true,
   },
+  {
+    title: "Мои клубы и столы",
+    description: "Назначенные клубы и управление игровыми столами",
+    href: "/admin/locations",
+    permission: "tables.view",
+  },
 ];
 
 const legacyDashboardItems = [
@@ -428,8 +434,24 @@ export default function AdminPage() {
         );
       }
 
+      // Для super_owner уже есть отдельная карточка
+      // управления городами и клубами платформы.
+      if (
+        isSuperOwner &&
+        item.href === "/admin/locations"
+      ) {
+        return false;
+      }
+
       if (isSuperOwner) {
         return true;
+      }
+
+      if (item.permission === "tables.view") {
+        return (
+          clubPermissions.has("tables.view") ||
+          clubPermissions.has("tables.manage")
+        );
       }
 
       return clubPermissions.has(item.permission);
