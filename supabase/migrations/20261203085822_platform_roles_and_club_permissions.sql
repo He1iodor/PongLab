@@ -3160,7 +3160,328 @@ BEGIN
     );
 END;
 $function$;
+-- ============================================================
+-- 16.1. STAFF PERMISSION TEMPLATE OPERATIONS
+--
+-- APPLY:
+--   Adds template permissions without revoking individual grants.
+--
+-- SYNC:
+--   Makes active staff permissions exactly match the template.
+--
+-- Both operations:
+--   - require staff.manage and staff.templates.manage;
+--   - require an active staff membership;
+--   - accept global or same-studio templates;
+--   - preserve permission history;
+--   - write audit events through existing triggers;
+--   - execute atomically.
+-- ============================================================
 
+
+-- ------------------------------------------------------------
+-- 16.1.1. Internal implementation.
+-- Not directly executable by API roles.
+-- ------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.apply_staff_permission_template_internal(
+    p_actor_user_id uuid,
+    p_target_user_id uuid,
+    p_studio_id uuid,
+    p_template_id uuid,
+    p_reason text,
+    p_sync boolean
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+    v_membership_type text;
+    v_membership_status text;
+
+    v_template_studio_id uuid;
+    v_template_is_active boolean;
+
+    v_template_item_count bigint := 0;
+    v_revoked_count bigint := 0;
+    v_granted_count bigint := 0;
+
+    v_now timestamptz := clock_timestamp();
+BEGIN
+    -- Required arguments.
+    IF p_actor_user_id IS NULL
+       OR p_target_user_id IS NULL
+       OR p_studio_id IS NULL
+       OR p_template_id IS NULL
+       OR p_sync IS NULL
+    THEN
+        RAISE EXCEPTION
+            'Actor, target, studio, template and operation mode are required';
+    END IF;
+
+    IF p_reason IS NOT NULL
+       AND char_length(p_reason) > 1000
+    THEN
+        RAISE EXCEPTION
+            'Reason must not exceed 1000 characters';
+    END IF;
+
+    -- Both permissions are owner-only in permission_catalog.
+    IF NOT public.has_studio_permission(
+        p_actor_user_id,
+        p_studio_id,
+        'staff.manage'
+    )
+    OR NOT public.has_studio_permission(
+        p_actor_user_id,
+        p_studio_id,
+        'staff.templates.manage'
+    )
+    THEN
+        RAISE EXCEPTION
+            'Insufficient permission to manage staff and templates';
+    END IF;
+
+    -- Lock target membership to serialize permission operations
+    -- for the same employee and studio.
+    SELECT
+        msa.membership_type,
+        msa.status
+    INTO
+        v_membership_type,
+        v_membership_status
+    FROM public.staff_studio_access msa
+    WHERE msa.user_id = p_target_user_id
+      AND msa.studio_id = p_studio_id
+    FOR UPDATE;
+
+    IF NOT FOUND
+       OR v_membership_type <> 'staff'
+       OR v_membership_status <> 'active'
+    THEN
+        RAISE EXCEPTION
+            'Target must have an active staff membership in this studio';
+    END IF;
+
+    -- Lock the template itself.
+    -- This also prevents concurrent insertion of template items
+    -- referencing this template while the operation is running.
+    SELECT
+        spt.studio_id,
+        spt.is_active
+    INTO
+        v_template_studio_id,
+        v_template_is_active
+    FROM public.staff_permission_templates spt
+    WHERE spt.id = p_template_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION
+            'Permission template not found';
+    END IF;
+
+    IF NOT v_template_is_active THEN
+        RAISE EXCEPTION
+            'Inactive permission templates cannot be applied';
+    END IF;
+
+    -- A global template can be used in any studio.
+    -- A studio template can only be used in its own studio.
+    IF v_template_studio_id IS NOT NULL
+       AND v_template_studio_id <> p_studio_id
+    THEN
+        RAISE EXCEPTION
+            'This template belongs to another studio';
+    END IF;
+
+    -- Lock existing template items against concurrent updates/deletes.
+    PERFORM tpti.permission_key
+    FROM public.staff_permission_template_items tpti
+    WHERE tpti.template_id = p_template_id
+    ORDER BY tpti.permission_key
+    FOR SHARE;
+
+    -- Reject the entire operation if any template item is invalid.
+    IF EXISTS (
+        SELECT 1
+        FROM public.staff_permission_template_items tpti
+        LEFT JOIN public.permission_catalog pc
+          ON pc.permission_key = tpti.permission_key
+         AND pc.scope_type = tpti.scope_type
+        WHERE tpti.template_id = p_template_id
+          AND (
+              pc.permission_key IS NULL
+              OR pc.scope_type <> 'club'
+              OR NOT pc.is_assignable
+              OR pc.is_deprecated
+          )
+    )
+    THEN
+        RAISE EXCEPTION
+            'Template contains a permission that cannot be assigned to staff';
+    END IF;
+
+    SELECT count(*)
+    INTO v_template_item_count
+    FROM public.staff_permission_template_items tpti
+    WHERE tpti.template_id = p_template_id;
+
+    -- SYNC mode only:
+    -- revoke active permissions absent from the template.
+    -- APPLY mode deliberately preserves all individual permissions.
+    IF p_sync THEN
+        UPDATE public.staff_permissions sp
+           SET revoked_at = v_now,
+               revoked_by = p_actor_user_id,
+               updated_by = p_actor_user_id,
+               updated_at = v_now,
+               reason = p_reason
+         WHERE sp.user_id = p_target_user_id
+           AND sp.studio_id = p_studio_id
+           AND sp.revoked_at IS NULL
+           AND NOT EXISTS (
+               SELECT 1
+               FROM public.staff_permission_template_items tpti
+               WHERE tpti.template_id = p_template_id
+                 AND tpti.permission_key = sp.permission_key
+           );
+
+        GET DIAGNOSTICS v_revoked_count = ROW_COUNT;
+    END IF;
+
+    -- Both modes:
+    -- grant missing template permissions and reactivate previously
+    -- revoked permissions included in the template.
+    -- Already active permissions are not rewritten.
+    INSERT INTO public.staff_permissions AS existing (
+        user_id,
+        studio_id,
+        permission_key,
+        scope_type,
+        granted_by,
+        updated_by,
+        reason
+    )
+    SELECT
+        p_target_user_id,
+        p_studio_id,
+        tpti.permission_key,
+        'club',
+        p_actor_user_id,
+        p_actor_user_id,
+        p_reason
+    FROM public.staff_permission_template_items tpti
+    WHERE tpti.template_id = p_template_id
+    ORDER BY tpti.permission_key
+    ON CONFLICT (user_id, studio_id, permission_key)
+    DO UPDATE
+       SET scope_type = 'club',
+           granted_by = EXCLUDED.granted_by,
+           updated_by = EXCLUDED.updated_by,
+           updated_at = v_now,
+           revoked_at = NULL,
+           revoked_by = NULL,
+           reason = EXCLUDED.reason
+     WHERE existing.revoked_at IS NOT NULL;
+
+    GET DIAGNOSTICS v_granted_count = ROW_COUNT;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'action',
+            CASE
+                WHEN p_sync THEN 'sync_template'
+                ELSE 'apply_template'
+            END,
+        'template_id', p_template_id,
+        'target_user_id', p_target_user_id,
+        'studio_id', p_studio_id,
+        'template_permission_count', v_template_item_count,
+        'revoked_count', v_revoked_count,
+        'granted_or_reactivated_count', v_granted_count,
+        'full_replacement', p_sync
+    );
+END;
+$function$;
+
+
+-- ------------------------------------------------------------
+-- 16.1.2. Apply template.
+-- Adds template permissions and preserves individual grants.
+-- ------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.admin_apply_staff_permission_template(
+    p_actor_user_id uuid,
+    p_target_user_id uuid,
+    p_studio_id uuid,
+    p_template_id uuid,
+    p_reason text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+    RETURN public.apply_staff_permission_template_internal(
+        p_actor_user_id,
+        p_target_user_id,
+        p_studio_id,
+        p_template_id,
+        p_reason,
+        false
+    );
+END;
+$function$;
+
+
+-- ------------------------------------------------------------
+-- 16.1.3. Synchronize permissions with template.
+-- Revokes individual grants absent from the template.
+-- ------------------------------------------------------------
+
+CREATE OR REPLACE FUNCTION public.admin_sync_staff_permissions_with_template(
+    p_actor_user_id uuid,
+    p_target_user_id uuid,
+    p_studio_id uuid,
+    p_template_id uuid,
+    p_reason text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+    RETURN public.apply_staff_permission_template_internal(
+        p_actor_user_id,
+        p_target_user_id,
+        p_studio_id,
+        p_template_id,
+        p_reason,
+        true
+    );
+END;
+$function$;
+
+
+COMMENT ON FUNCTION public.apply_staff_permission_template_internal(
+    uuid, uuid, uuid, uuid, text, boolean
+) IS
+    'Internal implementation for applying or synchronizing staff permission templates. Not directly executable by API roles.';
+
+COMMENT ON FUNCTION public.admin_apply_staff_permission_template(
+    uuid, uuid, uuid, uuid, text
+) IS
+    'Adds template permissions to active staff membership without revoking individual permissions.';
+
+COMMENT ON FUNCTION public.admin_sync_staff_permissions_with_template(
+    uuid, uuid, uuid, uuid, text
+) IS
+    'Synchronizes active staff permissions with a template, revoking permissions absent from the template while preserving history.';
 
 -- ============================================================
 -- 17. PROTECTED NOTIFICATION GRANT MANAGEMENT
