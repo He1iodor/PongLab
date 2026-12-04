@@ -653,8 +653,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Повторная проверка состояния в самом UPDATE защищает
-    // от отмены брони, если она изменилась после чтения.
+    // Повторная проверка состояния и исходного стола в UPDATE
+    // защищает от отмены, если бронь изменилась после чтения
+    // или была перенесена в другой клуб.
     const updateUrl = new URL(
       `${config.url}/rest/v1/bookings`,
     );
@@ -662,6 +663,10 @@ export async function POST(request: NextRequest) {
     updateUrl.searchParams.set(
       "id",
       `eq.${data.booking_id}`,
+    );
+    updateUrl.searchParams.set(
+      "table_id",
+      `eq.${current.table_id}`,
     );
     updateUrl.searchParams.set(
       "status",
