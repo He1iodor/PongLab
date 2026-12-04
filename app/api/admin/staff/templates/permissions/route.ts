@@ -382,6 +382,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!template.is_active) {
+      return errorResponse(
+        "Нельзя изменять состав неактивного шаблона.",
+        409,
+      );
+    }
+
     const permissions = await selectRows<PermissionRow>(
       config,
       "permission_catalog",
@@ -504,11 +511,12 @@ export async function DELETE(request: NextRequest) {
   }
 
   let body: unknown = {};
+  const rawBody = await request.text();
 
-  try {
-    body = await request.json();
-  } catch {
-    if (request.headers.get("content-length") !== "0") {
+  if (rawBody.trim()) {
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
       return errorResponse(
         "Некорректный запрос.",
         400,
@@ -557,6 +565,13 @@ export async function DELETE(request: NextRequest) {
       return errorResponse(
         "Глобальный шаблон не найден.",
         404,
+      );
+    }
+
+    if (!template.is_active) {
+      return errorResponse(
+        "Нельзя изменять состав неактивного шаблона.",
+        409,
       );
     }
 
