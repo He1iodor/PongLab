@@ -3030,22 +3030,21 @@ DECLARE
     v_scope_type text;
     v_now timestamptz := clock_timestamp();
 BEGIN
-    IF p_actor_user_id IS NULL
+       IF p_actor_user_id IS NULL
        OR p_target_user_id IS NULL
        OR p_studio_id IS NULL
        OR p_permission_key IS NULL
     THEN
+        RAISE EXCEPTION
+            'Actor, target user, studio and permission are required';
+    END IF;
+
     IF p_action IS NULL
        OR p_action NOT IN ('grant', 'revoke')
     THEN
         RAISE EXCEPTION
             'Unsupported permission action';
     END IF;
-    IF p_action NOT IN ('grant', 'revoke') THEN
-        RAISE EXCEPTION
-            'Unsupported permission action';
-    END IF;
-
     IF NOT public.has_studio_permission(
         p_actor_user_id,
         p_studio_id,
@@ -3190,15 +3189,24 @@ BEGIN
     END IF;
 
     IF NOT public.has_studio_permission(
+        IF NOT public.has_studio_permission(
         p_actor_user_id,
         p_studio_id,
         'staff.manage'
+    )
+    THEN
+        RAISE EXCEPTION
+            'Insufficient permission to manage notification grants';
+    END IF;
+
     IF p_channel IS NULL
        OR p_channel NOT IN ('panel', 'telegram', 'max')
     THEN
         RAISE EXCEPTION
             'Unsupported notification channel';
-       IF p_event_type IS NULL
+    END IF;
+
+    IF p_event_type IS NULL
        OR p_event_type NOT IN (
            'booking',
            'payment',
@@ -3228,15 +3236,6 @@ BEGIN
         RAISE EXCEPTION
             'Mandatory notification grant must be enabled';
     END IF;
-        RAISE EXCEPTION
-            'Unsupported notification event type';
-    END IF;
-
-    IF p_is_mandatory AND NOT p_enabled THEN
-        RAISE EXCEPTION
-            'Mandatory notification grant must be enabled';
-    END IF;
-
     SELECT
         membership_type,
         status
