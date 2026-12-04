@@ -2824,12 +2824,16 @@ BEGIN
             'Actor, target user and studio are required';
     END IF;
 
-    IF p_action NOT IN ('grant', 'suspend', 'revoke') THEN
+    IF p_action IS NULL
+       OR p_action NOT IN ('grant', 'suspend', 'revoke')
+    THEN
         RAISE EXCEPTION
             'Unsupported membership action';
     END IF;
 
-    IF p_membership_type NOT IN ('staff', 'club_owner') THEN
+    IF p_membership_type IS NULL
+       OR p_membership_type NOT IN ('staff', 'club_owner')
+    THEN
         RAISE EXCEPTION
             'Unsupported membership type';
     END IF;
@@ -3031,10 +3035,12 @@ BEGIN
        OR p_studio_id IS NULL
        OR p_permission_key IS NULL
     THEN
+    IF p_action IS NULL
+       OR p_action NOT IN ('grant', 'revoke')
+    THEN
         RAISE EXCEPTION
-            'Actor, target user, studio and permission are required';
+            'Unsupported permission action';
     END IF;
-
     IF p_action NOT IN ('grant', 'revoke') THEN
         RAISE EXCEPTION
             'Unsupported permission action';
@@ -3187,32 +3193,41 @@ BEGIN
         p_actor_user_id,
         p_studio_id,
         'staff.manage'
-    )
+    IF p_channel IS NULL
+       OR p_channel NOT IN ('panel', 'telegram', 'max')
     THEN
         RAISE EXCEPTION
-            'Insufficient permission to manage notification grants';
-    END IF;
-
-    IF p_channel NOT IN ('panel', 'telegram', 'max') THEN
-        RAISE EXCEPTION
             'Unsupported notification channel';
+       IF p_event_type IS NULL
+       OR p_event_type NOT IN (
+           'booking',
+           'payment',
+           'support',
+           'equipment',
+           'system',
+           'extension_offer',
+           'training',
+           'schedule',
+           'booking_cancelled',
+           'booking_transfer',
+           'payment_status',
+           'refund_request',
+           'task'
+       )
+    THEN
+        RAISE EXCEPTION
+            'Unsupported notification event type';
     END IF;
 
-    IF p_event_type NOT IN (
-        'booking',
-        'payment',
-        'support',
-        'equipment',
-        'system',
-        'extension_offer',
-        'training',
-        'schedule',
-        'booking_cancelled',
-        'booking_transfer',
-        'payment_status',
-        'refund_request',
-        'task'
-    ) THEN
+    IF p_enabled IS NULL OR p_is_mandatory IS NULL THEN
+        RAISE EXCEPTION
+            'Notification enabled and mandatory flags are required';
+    END IF;
+
+    IF p_is_mandatory AND NOT p_enabled THEN
+        RAISE EXCEPTION
+            'Mandatory notification grant must be enabled';
+    END IF;
         RAISE EXCEPTION
             'Unsupported notification event type';
     END IF;
