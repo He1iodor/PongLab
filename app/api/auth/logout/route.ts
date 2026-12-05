@@ -10,24 +10,30 @@ function privateJson(body: unknown, init?: ResponseInit): NextResponse {
   return response;
 }
 
+function clearAuthCookies(response: NextResponse) {
+  response.cookies.set("ponglab_session", "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
+
+  response.cookies.set("ponglab_owner", "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/",
+    maxAge: 0,
+  });
+}
+
 export async function POST(request: NextRequest) {
   const sessionToken = request.cookies.get("ponglab_session")?.value;
 
-  const response = privateJson({ success: true });
-
-  // Очищаем cookie в браузере
-  const clearSessionCookie = () => {
-    response.cookies.set("ponglab_session", "", {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 0,
-    });
-  };
-
   if (!sessionToken || !/^[a-f0-9]{64}$/i.test(sessionToken)) {
-    clearSessionCookie();
+    const response = privateJson({ success: true });
+    clearAuthCookies(response);
     return response;
   }
 
@@ -35,11 +41,12 @@ export async function POST(request: NextRequest) {
   const supabaseKey = process.env.SUPABASE_SECRET_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
-    clearSessionCookie();
-    return privateJson(
+    const response = privateJson(
       { error: "Не настроены переменные Supabase." },
       { status: 500 },
     );
+    clearAuthCookies(response);
+    return response;
   }
 
   const tokenHash = createHash("sha256")
@@ -60,30 +67,33 @@ export async function POST(request: NextRequest) {
       },
     );
 
-    // Даже если удаление на сервере не удалось,
-    // не оставляем токен авторизации в браузере.
-    clearSessionCookie();
-
     if (!supabaseResponse.ok) {
       console.error(
         "Logout session deletion failed:",
         supabaseResponse.status,
       );
 
-      return privateJson(
+      const response = privateJson(
         { error: "Не удалось завершить серверную сессию." },
         { status: 503 },
       );
+
+      clearAuthCookies(response);
+      return response;
     }
 
+    const response = privateJson({ success: true });
+    clearAuthCookies(response);
     return response;
   } catch {
     console.error("Logout request failed.");
-    clearSessionCookie();
 
-    return privateJson(
+    const response = privateJson(
       { error: "Ошибка при завершении сессии." },
       { status: 503 },
     );
+
+    clearAuthCookies(response);
+    return response;
   }
 }
