@@ -101,8 +101,11 @@ async function markReservationFailed(
 
 export async function POST(request: NextRequest) {
   let reservationId: string | null = null;
+  let diagnosticStage = "initialization";
 
   try {
+    diagnosticStage = "check_environment";
+
     const smsApiId = process.env.SMS_RU_API_ID;
 
     if (!smsApiId) {
@@ -140,6 +143,8 @@ export async function POST(request: NextRequest) {
     }
 
     // 1. Атомарно резервируем попытку в PostgreSQL.
+    diagnosticStage = "supabase_reserve";
+
     const reserveResponse = await supabaseRequest(
       "rpc/reserve_phone_auth_challenge",
       {
@@ -164,6 +169,8 @@ export async function POST(request: NextRequest) {
         503,
       );
     }
+
+    diagnosticStage = "supabase_reserve_parse";
 
     const reserveRows = await reserveResponse.json();
     const reservation = Array.isArray(reserveRows)
@@ -206,6 +213,8 @@ export async function POST(request: NextRequest) {
     const userIp = forwardedFor?.split(",")[0]?.trim();
 
     // 2. Запрашиваем проверочный звонок у SMS.RU.
+    diagnosticStage = "sms_request";
+
     const smsParams = new URLSearchParams({
       api_id: smsApiId,
       phone,
@@ -243,6 +252,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    diagnosticStage = "sms_response_parse";
+
     const smsResult = await smsResponse.json();
 
     // В логах оставляем только технический статус провайдера.
@@ -275,6 +286,8 @@ export async function POST(request: NextRequest) {
     }
 
     // 3. Создаём секрет для привязки проверки к браузеру.
+    diagnosticStage = "create_browser_token";
+
     const browserToken = randomBytes(32).toString("hex");
     const browserTokenHash = hashToken(browserToken);
 
@@ -283,6 +296,8 @@ export async function POST(request: NextRequest) {
     ).toISOString();
 
     // 4. Обновляем резервную запись данными SMS.RU.
+    diagnosticStage = "supabase_update_challenge";
+
     const updateResponse = await supabaseRequest(
       `phone_auth_challenges?id=eq.${reservationId}&status=eq.pending`,
       {
@@ -331,6 +346,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    diagnosticStage = "supabase_update_parse";
+
     const savedRows = await updateResponse.json();
     const savedChallenge = Array.isArray(savedRows)
       ? savedRows[0]
@@ -348,6 +365,8 @@ export async function POST(request: NextRequest) {
 
     // Резервирование успешно превращено в полноценную проверку.
     reservationId = null;
+
+    diagnosticStage = "build_response";
 
     const response = privateJson(
       {
@@ -373,10 +392,32 @@ export async function POST(request: NextRequest) {
     );
 
     return response;
-  } catch {
-    // Не записываем объект ошибки: он может содержать
-    // URL, идентификаторы проверки или внутренние данные.
-    console.error("Call authorization start failed");
+  } catch (error: unknown) {
+    // Записываем только безопасные технические признаки ошибки.
+    // Не записываем объект ошибки, URL, телефон, токены или секреты.
+    const errorInfo = error as {
+      name?: unknown;
+      cause?: {
+        name?: unknown;
+        code?: unknown;
+      };
+    };
+
+    console.error("Call authorization start failed:", {
+      stage: diagnosticStage,
+      errorName:
+        typeof errorInfo?.name === "string"
+          ? errorInfo.name
+          : "UnknownError",
+      causeName:
+        typeof errorInfo?.cause?.name === "string"
+          ? errorInfo.cause.name
+          : null,
+      causeCode:
+        typeof errorInfo?.cause?.code === "string"
+          ? errorInfo.cause.code
+          : null,
+    });
 
     if (reservationId) {
       await markReservationFailed(reservationId);
