@@ -353,9 +353,30 @@ async function processMessage(
       message.payload,
     );
   } catch (error) {
-    deliveryError = error instanceof Error
-      ? error.message.slice(0, 500)
-      : "Unknown Telegram delivery error.";
+  const errorName = error instanceof Error
+  ? error.name
+  : "UnknownError";
+
+const errorMessage = error instanceof Error
+  ? error.message.slice(0, 300)
+  : "Unknown Telegram delivery error.";
+
+const cause = isRecord(error) && isRecord(error.cause)
+  ? error.cause
+  : null;
+
+const causeCode = cause && typeof cause.code === "string"
+  ? cause.code.slice(0, 80)
+  : null;
+
+console.error("Telegram delivery request failed:", {
+  errorName,
+  causeCode,
+});
+
+deliveryError = causeCode
+  ? `${errorName}: ${errorMessage} (cause: ${causeCode})`
+  : `${errorName}: ${errorMessage}`;
   }
 
   const status = await completeMessage(
