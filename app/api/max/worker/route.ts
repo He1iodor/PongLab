@@ -10,7 +10,7 @@ export const maxDuration = 30;
 const DEFAULT_BATCH_SIZE = 20;
 const MAX_BATCH_SIZE = 20;
 const MAX_BODY_BYTES = 4 * 1024;
-const SUPABASE_TIMEOUT_MS = 2_000;
+const SUPABASE_TIMEOUT_MS = 8_000;
 
 type SupabaseConfig = { url: string; key: string };
 
