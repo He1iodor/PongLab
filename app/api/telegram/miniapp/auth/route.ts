@@ -217,12 +217,30 @@ function verifyTelegramInitData(
 export async function POST(request: NextRequest) {
   // Mini App обращается к API на том же домене.
   // Не разрешаем запросы с чужого origin.
+   // Проверяем Origin относительно публичного адреса приложения.
+  // Это сохраняет защиту от запросов с посторонних доменов
+  // и учитывает работу Next.js за обратным прокси RelaxDev.
   const origin = request.headers.get("origin");
+  const appUrl = process.env.PONGLAB_APP_URL?.trim();
 
-  if (
-    !origin ||
-    origin !== request.nextUrl.origin
-  ) {
+  let originAllowed = false;
+
+  try {
+    const originUrl = origin ? new URL(origin) : null;
+    const appUrlObject = appUrl ? new URL(appUrl) : null;
+
+    originAllowed = Boolean(
+      originUrl &&
+      appUrlObject &&
+      appUrlObject.protocol === "https:" &&
+      origin === originUrl.origin &&
+      originUrl.origin === appUrlObject.origin
+    );
+  } catch {
+    originAllowed = false;
+  }
+
+  if (!originAllowed) {
     return privateJson(
       { error: "Недопустимый источник запроса." },
       403,
