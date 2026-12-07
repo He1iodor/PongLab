@@ -6,7 +6,7 @@ import { maxApiRequest, MaxApiError } from "@/lib/max/api";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const WEBHOOK_BASE_URL =
+const LEGACY_WEBHOOK_URL =
   "https://ponglab-git-feature-heliodor-s-projects.vercel.app/api/max/webhook";
 
 const UPDATE_TYPES = ["bot_started", "bot_stopped"] as const;
@@ -43,14 +43,29 @@ function getWebhookSecret(): string | null {
   return secret;
 }
 
-function getAutomationBypassSecret(): string | null {
-  const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim();
+function getConfiguredWebhookUrl(): string | null {
+  const appUrl = process.env.PONGLAB_APP_URL?.trim();
 
-  if (!secret || secret.length < 16 || secret.length > 512) {
+  if (!appUrl) return null;
+
+  try {
+    const url = new URL(appUrl);
+
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      (url.pathname !== "" && url.pathname !== "/") ||
+      url.search ||
+      url.hash
+    ) {
+      return null;
+    }
+
+    return `${url.origin}/api/max/webhook`;
+  } catch {
     return null;
   }
-
-  return secret;
 }
 
 function getDisplayWebhookUrl(value: unknown): string | null {
@@ -67,14 +82,16 @@ function getDisplayWebhookUrl(value: unknown): string | null {
   }
 }
 
-function isOurWebhookUrl(value: unknown): value is string {
-  return getDisplayWebhookUrl(value) === WEBHOOK_BASE_URL;
-}
+function isOurWebhookUrl(
+  value: unknown,
+  configuredWebhookUrl: string,
+): value is string {
+  const displayUrl = getDisplayWebhookUrl(value);
 
-function buildWebhookDeliveryUrl(bypassSecret: string): string {
-  const url = new URL(WEBHOOK_BASE_URL);
-  url.searchParams.set("x-vercel-protection-bypass", bypassSecret);
-  return url.toString();
+  return (
+    displayUrl === configuredWebhookUrl ||
+    displayUrl === LEGACY_WEBHOOK_URL
+  );
 }
 
 function maxApiFailure(result: unknown) {
@@ -162,14 +179,13 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const bypassSecret = getAutomationBypassSecret();
+  const webhookUrl = getConfiguredWebhookUrl();
 
-  if (!bypassSecret) {
+  if (!webhookUrl) {
     return json(
       {
         ok: false,
-        error:
-          "VERCEL_AUTOMATION_BYPASS_SECRET отсутствует или недопустим для Preview.",
+        error: "PONGLAB_APP_URL отсутствует или имеет недопустимый формат HTTPS URL.",
       },
       503,
     );
@@ -191,16 +207,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Находим все подписки нашего webhook.
+    // Находим подписки PongLab: старый Vercel и текущий адрес.
     const existingUrls = new Set<string>();
 
     for (const item of current.subscriptions as MaxSubscription[]) {
-      if (isOurWebhookUrl(item.url)) {
+      if (isOurWebhookUrl(item.url, webhookUrl) && typeof item.url === "string") {
         existingUrls.add(item.url);
       }
     }
 
-    // Удаляем старые подписки по полному URL.
+    // Удаляем предыдущие подписки PongLab.
     for (const existingUrl of existingUrls) {
       const query = new URLSearchParams({ url: existingUrl }).toString();
 
@@ -226,13 +242,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Регистрируем одну новую подписку.
-    const deliveryUrl = buildWebhookDeliveryUrl(bypassSecret);
-
+    // Регистрируем подписку на новом хостинге.
     const result: unknown = await maxApiRequest("/subscriptions", {
       method: "POST",
       body: JSON.stringify({
-        url: deliveryUrl,
+        url: webhookUrl,
         update_types: [...UPDATE_TYPES],
         secret,
       }),
@@ -254,7 +268,7 @@ export async function POST(request: NextRequest) {
     return json({
       ok: true,
       message: "Подписка MAX зарегистрирована.",
-      url: WEBHOOK_BASE_URL,
+      url: webhookUrl,
       update_types: [...UPDATE_TYPES],
     });
   } catch (error) {
