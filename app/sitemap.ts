@@ -1,6 +1,7 @@
+
 import type { MetadataRoute } from "next";
 
-const baseUrl = "https://ponglab.vercel.app";
+const baseUrl = "https://ponglab.ru";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
