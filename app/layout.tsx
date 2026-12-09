@@ -1,3 +1,4 @@
+
 import type { Metadata } from "next";
 import "./globals.css";
 import { Montserrat } from "next/font/google";
@@ -11,7 +12,7 @@ const siteDescription =
   "PongLab — автоматизированное пространство для самостоятельных тренировок по настольному теннису с роботом-тренажёром. Выберите студию и время в онлайн-календаре.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://ponglab.vercel.app"),
+  metadataBase: new URL("https://ponglab.ru"),
   title: {
     default: siteTitle,
     template: "%s | PongLab",
