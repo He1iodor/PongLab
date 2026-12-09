@@ -36,7 +36,29 @@ function errorResponse(message: string, status: number) {
     { status, headers: { "Cache-Control": "no-store" } },
   );
 }
+function isTrustedOrigin(origin: string | null): boolean {
+  const configuredAppUrl = process.env.PONGLAB_APP_URL?.trim();
 
+  if (!origin || !configuredAppUrl) return false;
+
+  try {
+    const configuredUrl = new URL(configuredAppUrl);
+    const requestOrigin = new URL(origin);
+
+    return (
+      configuredUrl.protocol === "https:" &&
+      requestOrigin.protocol === "https:" &&
+      !configuredUrl.username &&
+      !configuredUrl.password &&
+      !requestOrigin.username &&
+      !requestOrigin.password &&
+      requestOrigin.origin === origin &&
+      requestOrigin.origin === configuredUrl.origin
+    );
+  } catch {
+    return false;
+  }
+}
 function getConfirmationUrl(payment: YooKassaPayment): string | null {
   const value = payment.confirmation?.confirmation_url;
   if (typeof value !== "string") return null;
@@ -86,10 +108,15 @@ async function returnIfAlreadyFinished(
 
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
-  if (!origin || origin !== new URL(request.url).origin) {
-    return errorResponse("Недопустимый запрос.", 403);
+
+  if (!process.env.PONGLAB_APP_URL?.trim()) {
+    console.error("Payment create: PONGLAB_APP_URL is missing.");
+    return errorResponse("Сервис временно недоступен.", 503);
   }
 
+  if (!isTrustedOrigin(origin)) {
+    return errorResponse("Недопустимый запрос.", 403);
+  }
   // Не запускаем инициализацию платежа, если окружение не готово принять оплату.
   // Проверка выполняется до обращения к сессии и Supabase.
   if (!isYooKassaReadyForPayments()) {
