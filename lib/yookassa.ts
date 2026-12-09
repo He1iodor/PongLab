@@ -1,4 +1,3 @@
-
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { sanitizePaymentReturnTo } from "@/lib/payment-return";
@@ -114,13 +113,6 @@ export function isYooKassaReadyForPayments(): boolean {
   try {
     getPublicAppUrl();
   } catch {
-    return false;
-  }
-
-  if (
-    process.env.VERCEL_ENV === "preview" &&
-    !process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim()
-  ) {
     return false;
   }
 
@@ -305,30 +297,6 @@ export async function createYooKassaPayment(args: {
   const safeReturnTo = sanitizePaymentReturnTo(args.returnTo);
 
   returnUrl.searchParams.set("return_to", safeReturnTo);
-
-  // Защита Vercel обходится только для Preview.
-  // Секрет читается сервером из системной переменной Vercel
-  // и никогда не записывается в исходный код.
-  if (process.env.VERCEL_ENV === "preview") {
-    const bypassSecret =
-      process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim();
-
-    if (!bypassSecret) {
-      throw new Error(
-        "Preview deployment protection bypass is not configured.",
-      );
-    }
-
-    returnUrl.searchParams.set(
-      "x-vercel-protection-bypass",
-      bypassSecret,
-    );
-
-    returnUrl.searchParams.set(
-      "x-vercel-set-bypass-cookie",
-      "true",
-    );
-  }
 
   const response = await fetch(
     `${YOOKASSA_API_URL}/payments`,
