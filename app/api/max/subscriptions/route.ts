@@ -1,13 +1,10 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { requireOwner } from "@/app/lib/owner-auth";
 import { maxApiRequest, MaxApiError } from "@/lib/max/api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const LEGACY_WEBHOOK_URLS = [
-  "https://ponglab-git-feature-heliodor-s-projects.vercel.app/api/max/webhook",
-] as const;
 
 const UPDATE_TYPES = ["bot_started", "bot_stopped"] as const;
 
@@ -82,14 +79,6 @@ function getDisplayWebhookUrl(value: unknown): string | null {
   }
 }
 
-function isLegacyWebhookUrl(value: unknown): value is string {
-  const displayUrl = getDisplayWebhookUrl(value);
-
-  return LEGACY_WEBHOOK_URLS.some(
-    (legacyUrl) => displayUrl === legacyUrl,
-  );
-}
-
 function isConfiguredWebhookUrl(
   value: unknown,
   configuredWebhookUrl: string,
@@ -100,12 +89,20 @@ function isConfiguredWebhookUrl(
 function hasRequiredUpdateTypes(
   subscription: MaxSubscription,
 ): boolean {
-  if (!Array.isArray(subscription.update_types)) {
+  const updateTypes = subscription.update_types;
+
+  if (!Array.isArray(updateTypes)) {
     return false;
   }
 
+  const updateTypeSet = new Set(
+    updateTypes.filter(
+      (value): value is string => typeof value === "string",
+    ),
+  );
+
   return UPDATE_TYPES.every((requiredType) =>
-    subscription.update_types!.includes(requiredType),
+    updateTypeSet.has(requiredType),
   );
 }
 
@@ -227,13 +224,11 @@ export async function POST(request: NextRequest) {
       currentWebhookSubscriptions.length > 0 &&
       !existingCurrentSubscription
     ) {
-      // Не создаём дубликат и не удаляем старые подписки,
-      // если MAX уже содержит новый URL с неподходящими событиями.
       return json(
         {
           ok: false,
           error:
-            "Новая подписка MAX уже существует, но список событий отличается от требуемого. Старые подписки сохранены. Требуется отдельная проверка.",
+            "Новая подписка MAX уже существует, но список событий отличается от требуемого. Требуется отдельная проверка.",
           url: webhookUrl,
         },
         409,
@@ -263,7 +258,7 @@ export async function POST(request: NextRequest) {
         return json(
           {
             ok: false,
-            error: "MAX не подтвердил создание подписки. Старые подписки сохранены.",
+            error: "MAX не подтвердил создание подписки.",
           },
           502,
         );
@@ -273,7 +268,6 @@ export async function POST(request: NextRequest) {
     }
 
     // 4. Повторно запрашиваем список и проверяем регистрацию.
-    // До этой проверки старые подписки не удаляются.
     const verifiedSubscriptions = await getSubscriptions();
 
     const verifiedCurrentSubscription = verifiedSubscriptions.find(
@@ -287,54 +281,14 @@ export async function POST(request: NextRequest) {
         {
           ok: false,
           error:
-            "MAX не подтвердил наличие новой подписки после регистрации. Старые подписки сохранены.",
+            "MAX не подтвердил наличие новой подписки после регистрации.",
           url: webhookUrl,
         },
         502,
       );
     }
 
-    // 5. Только теперь удаляем известные старые адреса Vercel.
-    // Если удаление не удалось, новая подписка остаётся активной.
-    const legacyUrls = new Set<string>();
-
-    for (const item of verifiedSubscriptions) {
-      if (
-        isLegacyWebhookUrl(item.url) &&
-        typeof item.url === "string"
-      ) {
-        legacyUrls.add(item.url);
-      }
-    }
-
-    const cleanupErrors: string[] = [];
-
-    for (const legacyUrl of legacyUrls) {
-      try {
-        const query = new URLSearchParams({
-          url: legacyUrl,
-        }).toString();
-
-        const deleted: unknown = await maxApiRequest(
-          `/subscriptions?${query}`,
-          { method: "DELETE" },
-        );
-
-        const deleteFailure = maxApiFailure(deleted);
-
-        if (
-          deleteFailure ||
-          !isRecord(deleted) ||
-          deleted.success !== true
-        ) {
-          cleanupErrors.push(legacyUrl);
-        }
-      } catch (error) {
-        logApiError(error);
-        cleanupErrors.push(legacyUrl);
-      }
-    }
-
+    // 5. Возвращаем подтверждённый результат.
     return json({
       ok: true,
       message: registrationCreated
@@ -342,10 +296,6 @@ export async function POST(request: NextRequest) {
         : "Подписка MAX уже была зарегистрирована и проверена.",
       url: webhookUrl,
       update_types: [...UPDATE_TYPES],
-      legacy_cleanup: cleanupErrors.length === 0
-        ? "completed"
-        : "incomplete",
-      legacy_cleanup_errors: cleanupErrors,
     });
   } catch (error) {
     logApiError(error);
