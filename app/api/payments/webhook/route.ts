@@ -1,7 +1,8 @@
+
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getYooKassaPayment,
-  isYooKassaWebhookIp,
   isUuid,
   parseWholeRubleAmount,
   supabaseRpc,
@@ -108,7 +109,6 @@ async function findRefundRow(
   const selected =
     "id,booking_operation_id,payment_group_id,provider,provider_payment_id,provider_refund_id,amount_rub,currency,status";
 
-  // First attempt: exact provider refund ID.
   const exactRows = await supabaseSelect<PaymentRefundRow>(
     "payment_refunds",
     {
@@ -139,9 +139,6 @@ async function findRefundRow(
     return row;
   }
 
-  // Race fallback:
-  // YooKassa may send refund.succeeded before our server has saved
-  // provider_refund_id. Accept only one pending record with no provider ID.
   const candidates = await supabaseSelect<PaymentRefundRow>(
     "payment_refunds",
     {
@@ -234,7 +231,6 @@ function validateRefund(
     throw new Error("Authoritative refund payment ID is invalid.");
   }
 
-  // If notification contains payment_id, it must agree with YooKassa GET.
   if (
     typeof notification.payment_id === "string" &&
     notification.payment_id !== refund.payment_id
@@ -281,8 +277,6 @@ async function processRefundNotification(
   const refundIdSuffix = notificationId.slice(-8);
 
   try {
-    // Notification payload is not authoritative.
-    // Always retrieve the current refund directly from YooKassa.
     const providerRefund = await getYooKassaRefund(notificationId);
 
     const refund = validateRefund(
@@ -399,7 +393,10 @@ async function processRefundNotification(
         throw new Error("Unexpected cancellation refund finalization result.");
       }
 
-      if (databaseResult === "completed" || databaseResult === "already_completed") {
+      if (
+        databaseResult === "completed" ||
+        databaseResult === "already_completed"
+      ) {
         await prepareAndStartBookingServiceRefund(operation.booking_id);
       }
     } else if (operationType === "service_refund") {
@@ -436,7 +433,6 @@ async function processRefundNotification(
       databaseResult,
     });
 
-    // A pending refund is not final. Ask YooKassa to retry later.
     if (refund.status === "pending") {
       return response(503);
     }
@@ -448,26 +444,41 @@ async function processRefundNotification(
       errorName: errorName(error),
     });
 
-    // Unknown or ambiguous state must not be acknowledged.
     return response(503);
   }
 }
 
-export async function POST(request: NextRequest) {
-  const sourceIp = request.headers.get("x-real-ip")?.trim() ?? null;
-  const ipAllowed = isYooKassaWebhookIp(sourceIp);
+function isValidWebhookToken(request: NextRequest): boolean {
+  const expectedToken = process.env.YOOKASSA_WEBHOOK_TOKEN?.trim();
+  const receivedToken = request.nextUrl.searchParams.get("token");
 
-  console.info("[yookassa-webhook] request received", {
-    sourceIpPresent: Boolean(sourceIp),
-    ipAllowed,
-  });
-
-  if (!ipAllowed) {
-    console.warn("[yookassa-webhook] rejected by IP allowlist", {
-      sourceIpPresent: Boolean(sourceIp),
-    });
-    return response(403);
+  if (
+    !expectedToken ||
+    !/^[a-f0-9]{64}$/i.test(expectedToken) ||
+    !receivedToken ||
+    !/^[a-f0-9]{64}$/i.test(receivedToken)
+  ) {
+    return false;
   }
+
+  const expectedHash = createHash("sha256")
+    .update(expectedToken, "utf8")
+    .digest();
+
+  const receivedHash = createHash("sha256")
+    .update(receivedToken, "utf8")
+    .digest();
+
+  return timingSafeEqual(expectedHash, receivedHash);
+}
+
+export async function POST(request: NextRequest) {
+  if (!isValidWebhookToken(request)) {
+    console.warn("[yookassa-webhook] rejected: invalid webhook token");
+    return response(401);
+  }
+
+  console.info("[yookassa-webhook] authenticated request received");
 
   let body: unknown;
 
@@ -524,7 +535,6 @@ export async function POST(request: NextRequest) {
   const paymentIdSuffix = paymentId.slice(-8);
 
   try {
-    // Existing payment workflow: retrieve authoritative provider data.
     const payment = await getYooKassaPayment(paymentId);
 
     const providerStatus =
@@ -601,7 +611,6 @@ export async function POST(request: NextRequest) {
       errorName: errorName(error),
     });
 
-    // Non-200 asks YooKassa to retry after transient failures.
     return response(503);
   }
 }
