@@ -349,26 +349,6 @@ export default function PaymentReturnClient({
   const [checking, setChecking] = useState(false);
   const [monitoringLatePayment, setMonitoringLatePayment] = useState(false);
   const [manualResolutionRequired, setManualResolutionRequired] = useState(false);
-
-  useEffect(() => {
-    const url = new URL(window.location.href);
-
-    const hadBypassParameters =
-      url.searchParams.has("x-vercel-protection-bypass") ||
-      url.searchParams.has("x-vercel-set-bypass-cookie");
-
-    if (!hadBypassParameters) return;
-
-    url.searchParams.delete("x-vercel-protection-bypass");
-    url.searchParams.delete("x-vercel-set-bypass-cookie");
-
-    window.history.replaceState(
-      window.history.state,
-      "",
-      `${url.pathname}${url.search}${url.hash}`,
-    );
-  }, []);
-
   const applyResult = useCallback((result: PaymentStatusResponse) => {
     setAmount(
       typeof result.amount_rub === "number"
