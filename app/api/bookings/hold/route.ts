@@ -249,9 +249,17 @@ async function getExistingAdvancedOrder(
 }
 
 export async function POST(request: NextRequest) {
-  // Не принимаем запросы с посторонних сайтов.
+  // Проверяем источник относительно публичного адреса приложения.
   const origin = request.headers.get("origin");
-  if (!origin || origin !== new URL(request.url).origin) return errorResponse("Недопустимый запрос.", 403);
+
+  if (!process.env.PONGLAB_APP_URL?.trim()) {
+    console.error("Booking hold: PONGLAB_APP_URL is missing.");
+    return errorResponse("Сервис временно недоступен.", 503);
+  }
+
+  if (!isTrustedOrigin(origin)) {
+    return errorResponse("Недопустимый запрос.", 403);
+  }
 
   const sessionToken = request.cookies.get("ponglab_session")?.value;
   if (!sessionToken || !/^[a-f0-9]{64}$/i.test(sessionToken)) {
