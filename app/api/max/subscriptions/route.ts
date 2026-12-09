@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { requireOwner } from "@/app/lib/owner-auth";
 import { maxApiRequest, MaxApiError } from "@/lib/max/api";
@@ -6,8 +5,9 @@ import { maxApiRequest, MaxApiError } from "@/lib/max/api";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const LEGACY_WEBHOOK_URL =
-  "https://ponglab-git-feature-heliodor-s-projects.vercel.app/api/max/webhook";
+const LEGACY_WEBHOOK_URLS = [
+  "https://ponglab-git-feature-heliodor-s-projects.vercel.app/api/max/webhook",
+] as const;
 
 const UPDATE_TYPES = ["bot_started", "bot_stopped"] as const;
 
@@ -82,15 +82,30 @@ function getDisplayWebhookUrl(value: unknown): string | null {
   }
 }
 
-function isOurWebhookUrl(
-  value: unknown,
-  configuredWebhookUrl: string,
-): value is string {
+function isLegacyWebhookUrl(value: unknown): value is string {
   const displayUrl = getDisplayWebhookUrl(value);
 
-  return (
-    displayUrl === configuredWebhookUrl ||
-    displayUrl === LEGACY_WEBHOOK_URL
+  return LEGACY_WEBHOOK_URLS.some(
+    (legacyUrl) => displayUrl === legacyUrl,
+  );
+}
+
+function isConfiguredWebhookUrl(
+  value: unknown,
+  configuredWebhookUrl: string,
+): boolean {
+  return getDisplayWebhookUrl(value) === configuredWebhookUrl;
+}
+
+function hasRequiredUpdateTypes(
+  subscription: MaxSubscription,
+): boolean {
+  if (!Array.isArray(subscription.update_types)) {
+    return false;
+  }
+
+  return UPDATE_TYPES.every((requiredType) =>
+    subscription.update_types!.includes(requiredType),
   );
 }
 
@@ -120,41 +135,46 @@ function logApiError(error: unknown) {
   );
 }
 
+async function getSubscriptions(): Promise<MaxSubscription[]> {
+  const result: unknown = await maxApiRequest("/subscriptions");
+  const failure = maxApiFailure(result);
+
+  if (failure) {
+    throw new Error("MAX вернул ошибку при получении подписок.");
+  }
+
+  if (!isRecord(result) || !Array.isArray(result.subscriptions)) {
+    throw new Error("MAX вернул неожиданный формат списка подписок.");
+  }
+
+  return result.subscriptions as MaxSubscription[];
+}
+
 export async function GET(request: NextRequest) {
   const access = await requireOwner(request);
 
   if (!access.ok) return access.response;
 
   try {
-    const result: unknown = await maxApiRequest("/subscriptions");
-    const failure = maxApiFailure(result);
+    const subscriptions = await getSubscriptions();
 
-    if (failure) {
-      return json({ ok: false, error: failure }, 502);
-    }
+    const displaySubscriptions = subscriptions.map((item) => ({
+      url: getDisplayWebhookUrl(item.url),
+      time: typeof item.time === "number" ? item.time : null,
+      update_types: Array.isArray(item.update_types)
+        ? item.update_types.filter(
+            (value): value is string => typeof value === "string",
+          )
+        : [],
+    }));
 
-    if (!isRecord(result) || !Array.isArray(result.subscriptions)) {
-      return json(
-        { ok: false, error: "MAX вернул неожиданный формат списка подписок." },
-        502,
-      );
-    }
-
-    const subscriptions = (result.subscriptions as MaxSubscription[]).map(
-      (item) => ({
-        url: getDisplayWebhookUrl(item.url),
-        time: typeof item.time === "number" ? item.time : null,
-        update_types: Array.isArray(item.update_types)
-          ? item.update_types.filter(
-              (value): value is string => typeof value === "string",
-            )
-          : [],
-      }),
-    );
-
-    return json({ ok: true, subscriptions });
+    return json({
+      ok: true,
+      subscriptions: displaySubscriptions,
+    });
   } catch (error) {
     logApiError(error);
+
     return json(
       { ok: false, error: "Не удалось получить подписки MAX." },
       502,
@@ -192,89 +212,149 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    // Получаем существующие подписки.
-    const current: unknown = await maxApiRequest("/subscriptions");
-    const currentFailure = maxApiFailure(current);
+    // 1. Получаем действующие подписки MAX.
+    const currentSubscriptions = await getSubscriptions();
 
-    if (currentFailure) {
-      return json({ ok: false, error: currentFailure }, 502);
-    }
+    // 2. Проверяем, зарегистрирован ли уже новый адрес.
+    const currentWebhookSubscriptions = currentSubscriptions.filter(
+      (item) => isConfiguredWebhookUrl(item.url, webhookUrl),
+    );
 
-    if (!isRecord(current) || !Array.isArray(current.subscriptions)) {
+    const existingCurrentSubscription =
+      currentWebhookSubscriptions.find(hasRequiredUpdateTypes);
+
+    if (
+      currentWebhookSubscriptions.length > 0 &&
+      !existingCurrentSubscription
+    ) {
+      // Не создаём дубликат и не удаляем старые подписки,
+      // если MAX уже содержит новый URL с неподходящими событиями.
       return json(
-        { ok: false, error: "MAX вернул неожиданный формат списка подписок." },
-        502,
+        {
+          ok: false,
+          error:
+            "Новая подписка MAX уже существует, но список событий отличается от требуемого. Старые подписки сохранены. Требуется отдельная проверка.",
+          url: webhookUrl,
+        },
+        409,
       );
     }
 
-    // Находим подписки PongLab: старый Vercel и текущий адрес.
-    const existingUrls = new Set<string>();
+    let registrationCreated = false;
 
-    for (const item of current.subscriptions as MaxSubscription[]) {
-      if (isOurWebhookUrl(item.url, webhookUrl) && typeof item.url === "string") {
-        existingUrls.add(item.url);
+    // 3. Если нового адреса ещё нет — регистрируем его.
+    if (!existingCurrentSubscription) {
+      const result: unknown = await maxApiRequest("/subscriptions", {
+        method: "POST",
+        body: JSON.stringify({
+          url: webhookUrl,
+          update_types: [...UPDATE_TYPES],
+          secret,
+        }),
+      });
+
+      const failure = maxApiFailure(result);
+
+      if (failure) {
+        return json({ ok: false, error: failure }, 502);
       }
-    }
 
-    // Удаляем предыдущие подписки PongLab.
-    for (const existingUrl of existingUrls) {
-      const query = new URLSearchParams({ url: existingUrl }).toString();
-
-      const deleted: unknown = await maxApiRequest(
-        `/subscriptions?${query}`,
-        { method: "DELETE" },
-      );
-
-      const deleteFailure = maxApiFailure(deleted);
-
-      if (
-        deleteFailure ||
-        !isRecord(deleted) ||
-        deleted.success !== true
-      ) {
+      if (!isRecord(result) || result.success !== true) {
         return json(
           {
             ok: false,
-            error: "MAX не подтвердил удаление предыдущей подписки.",
+            error: "MAX не подтвердил создание подписки. Старые подписки сохранены.",
           },
           502,
         );
       }
+
+      registrationCreated = true;
     }
 
-    // Регистрируем подписку на новом хостинге.
-    const result: unknown = await maxApiRequest("/subscriptions", {
-      method: "POST",
-      body: JSON.stringify({
-        url: webhookUrl,
-        update_types: [...UPDATE_TYPES],
-        secret,
-      }),
-    });
+    // 4. Повторно запрашиваем список и проверяем регистрацию.
+    // До этой проверки старые подписки не удаляются.
+    const verifiedSubscriptions = await getSubscriptions();
 
-    const failure = maxApiFailure(result);
+    const verifiedCurrentSubscription = verifiedSubscriptions.find(
+      (item) =>
+        isConfiguredWebhookUrl(item.url, webhookUrl) &&
+        hasRequiredUpdateTypes(item),
+    );
 
-    if (failure) {
-      return json({ ok: false, error: failure }, 502);
-    }
-
-    if (!isRecord(result) || result.success !== true) {
+    if (!verifiedCurrentSubscription) {
       return json(
-        { ok: false, error: "MAX не подтвердил создание подписки." },
+        {
+          ok: false,
+          error:
+            "MAX не подтвердил наличие новой подписки после регистрации. Старые подписки сохранены.",
+          url: webhookUrl,
+        },
         502,
       );
     }
 
+    // 5. Только теперь удаляем известные старые адреса Vercel.
+    // Если удаление не удалось, новая подписка остаётся активной.
+    const legacyUrls = new Set<string>();
+
+    for (const item of verifiedSubscriptions) {
+      if (
+        isLegacyWebhookUrl(item.url) &&
+        typeof item.url === "string"
+      ) {
+        legacyUrls.add(item.url);
+      }
+    }
+
+    const cleanupErrors: string[] = [];
+
+    for (const legacyUrl of legacyUrls) {
+      try {
+        const query = new URLSearchParams({
+          url: legacyUrl,
+        }).toString();
+
+        const deleted: unknown = await maxApiRequest(
+          `/subscriptions?${query}`,
+          { method: "DELETE" },
+        );
+
+        const deleteFailure = maxApiFailure(deleted);
+
+        if (
+          deleteFailure ||
+          !isRecord(deleted) ||
+          deleted.success !== true
+        ) {
+          cleanupErrors.push(legacyUrl);
+        }
+      } catch (error) {
+        logApiError(error);
+        cleanupErrors.push(legacyUrl);
+      }
+    }
+
     return json({
       ok: true,
-      message: "Подписка MAX зарегистрирована.",
+      message: registrationCreated
+        ? "Новая подписка MAX зарегистрирована и проверена."
+        : "Подписка MAX уже была зарегистрирована и проверена.",
       url: webhookUrl,
       update_types: [...UPDATE_TYPES],
+      legacy_cleanup: cleanupErrors.length === 0
+        ? "completed"
+        : "incomplete",
+      legacy_cleanup_errors: cleanupErrors,
     });
   } catch (error) {
     logApiError(error);
+
     return json(
-      { ok: false, error: "Не удалось зарегистрировать webhook MAX." },
+      {
+        ok: false,
+        error: "Не удалось проверить или зарегистрировать webhook MAX.",
+      },
       502,
     );
   }
