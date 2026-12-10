@@ -1,5 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import { isTrustedOrigin } from "@/lib/security/origin";
 import {
   getSessionTokenFromRequest,
   resolveSessionUserId,
@@ -170,14 +171,14 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const origin = request.headers.get("origin");
+ const origin = request.headers.get("origin");
 
-  if (!origin || origin !== new URL(request.url).origin) {
-    return noStoreJson(
-      { error: "Недопустимый запрос." },
-      403,
-    );
-  }
+if (!isTrustedOrigin(origin)) {
+  return noStoreJson(
+    { error: "Недопустимый запрос." },
+    403,
+  );
+}
 
   const config = getConfig();
 
