@@ -1,6 +1,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { isTrustedOrigin } from "@/lib/security/origin";
 import {
   consumeApiRateLimit,
   getRateLimitClientIp,
@@ -175,15 +176,14 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const origin = request.headers.get("origin");
+const origin = request.headers.get("origin");
 
-  if (!origin || origin !== request.nextUrl.origin) {
-    return noStoreJson(
-      { error: "Недопустимый запрос." },
-      403,
-    );
-  }
-
+if (!isTrustedOrigin(origin)) {
+  return noStoreJson(
+    { error: "Недопустимый запрос." },
+    403,
+  );
+}
   const config = getConfig();
 
   if (!config) {
