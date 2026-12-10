@@ -85,7 +85,31 @@ async function resolveUser(request: NextRequest) {
 
   return resolveSessionUserId(token);
 }
+function isTrustedOrigin(origin: string | null): boolean {
+  const configuredAppUrl = process.env.PONGLAB_APP_URL?.trim();
 
+  if (!origin || !configuredAppUrl) return false;
+
+  try {
+    const configuredUrl = new URL(configuredAppUrl);
+    const requestOrigin = new URL(origin);
+
+    if (
+      configuredUrl.protocol !== "https:" ||
+      requestOrigin.protocol !== "https:" ||
+      configuredUrl.username ||
+      configuredUrl.password ||
+      requestOrigin.username ||
+      requestOrigin.password
+    ) {
+      return false;
+    }
+
+    return requestOrigin.origin === configuredUrl.origin;
+  } catch {
+    return false;
+  }
+}
 export async function GET(request: NextRequest) {
   const config = getConfig();
 
@@ -380,9 +404,17 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const origin = request.headers.get("origin");
+   const origin = request.headers.get("origin");
 
-  if (!origin || origin !== new URL(request.url).origin) {
+  if (!process.env.PONGLAB_APP_URL?.trim()) {
+    console.error("Notifications PATCH: PONGLAB_APP_URL is missing.");
+    return noStoreJson(
+      { error: "Сервис временно недоступен." },
+      503,
+    );
+  }
+
+  if (!isTrustedOrigin(origin)) {
     return noStoreJson(
       { error: "Недопустимый запрос." },
       403,
