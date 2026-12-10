@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isTrustedOrigin } from "@/lib/security/origin";
 import {
   getSessionTokenFromRequest,
   isYooKassaReadyForPayments,
@@ -296,10 +297,10 @@ export async function GET(request: NextRequest) {
     );
   }
 }export async function POST(request: NextRequest) {
-  const origin = request.headers.get("origin");
-  if (!origin || origin !== new URL(request.url).origin) {
-    return response({ error: "Недопустимый запрос." }, 403);
-  }
+ const origin = request.headers.get("origin");
+if (!isTrustedOrigin(origin)) {
+  return response({ error: "Недопустимый запрос." }, 403);
+}
 
   let body: unknown;
   try {
