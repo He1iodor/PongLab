@@ -1,5 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import { isTrustedOrigin } from "@/lib/security/origin";
 import { requireAdminIdentity } from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
@@ -492,11 +493,11 @@ export async function GET(request: NextRequest) {
  * - локальная дата и время клуба в формате YYYY-MM-DDTHH:mm.
  */
 export async function POST(request: NextRequest) {
-  const origin = request.headers.get("origin");
+ const origin = request.headers.get("origin");
 
-  if (!origin || origin !== new URL(request.url).origin) {
-    return errorResponse("Недопустимый запрос.", 403);
-  }
+if (!isTrustedOrigin(origin)) {
+  return errorResponse("Недопустимый запрос.", 403);
+}
 
   const access = await requireAdminIdentity(request);
 
