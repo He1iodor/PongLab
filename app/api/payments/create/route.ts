@@ -1,4 +1,4 @@
-
+import { isTrustedOrigin } from "@/lib/security/origin";
 import { NextRequest, NextResponse } from "next/server";
 import {
   createYooKassaPayment,
@@ -37,31 +37,7 @@ function errorResponse(message: string, status: number) {
   );
 }
 
-function isTrustedOrigin(origin: string | null): boolean {
-  const configuredAppUrl = process.env.PONGLAB_APP_URL?.trim();
 
-  if (!origin || !configuredAppUrl) return false;
-
-  try {
-    const configuredUrl = new URL(configuredAppUrl);
-    const requestOrigin = new URL(origin);
-
-    if (
-      configuredUrl.protocol !== "https:" ||
-      requestOrigin.protocol !== "https:" ||
-      configuredUrl.username ||
-      configuredUrl.password ||
-      requestOrigin.username ||
-      requestOrigin.password
-    ) {
-      return false;
-    }
-
-    return requestOrigin.origin === configuredUrl.origin;
-  } catch {
-    return false;
-  }
-}
 
 function getConfirmationUrl(payment: YooKassaPayment): string | null {
   const value = payment.confirmation?.confirmation_url;

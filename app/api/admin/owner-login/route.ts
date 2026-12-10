@@ -1,4 +1,4 @@
-
+import { isTrustedOrigin } from "@/lib/security/origin";
 import { NextRequest, NextResponse } from "next/server";
 import {
   createHash,
@@ -35,38 +35,7 @@ function errorResponse(message: string, status: number) {
   );
 }
 
-function isTrustedOrigin(origin: string | null): boolean {
-  const configuredAppUrl = process.env.PONGLAB_APP_URL;
 
-  if (!origin || !configuredAppUrl) {
-    return false;
-  }
-
-  try {
-    const configuredUrl = new URL(configuredAppUrl);
-    const requestOrigin = new URL(origin);
-
-    if (
-      configuredUrl.protocol !== "https:" ||
-      requestOrigin.protocol !== "https:"
-    ) {
-      return false;
-    }
-
-    if (
-      configuredUrl.username ||
-      configuredUrl.password ||
-      requestOrigin.username ||
-      requestOrigin.password
-    ) {
-      return false;
-    }
-
-    return requestOrigin.origin === configuredUrl.origin;
-  } catch {
-    return false;
-  }
-}
 
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");

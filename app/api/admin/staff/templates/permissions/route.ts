@@ -1,4 +1,4 @@
-
+import { isTrustedOrigin } from "@/lib/security/origin";
 import { NextRequest, NextResponse } from "next/server";
 import { requireSuperOwner } from "@/app/lib/admin-auth";
 
@@ -65,12 +65,7 @@ function apiHeaders(key: string) {
 }
 
 function checkSameOrigin(request: NextRequest) {
-  const origin = request.headers.get("origin");
-
-  return Boolean(
-    origin &&
-    origin === new URL(request.url).origin,
-  );
+  return isTrustedOrigin(request.headers.get("origin"));
 }
 
 async function selectRows<T>(

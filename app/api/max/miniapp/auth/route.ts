@@ -1,4 +1,4 @@
-
+import { isTrustedOrigin } from "@/lib/security/origin";
 import {
   createHash,
   createHmac,
@@ -188,7 +188,7 @@ function getRpcError(error: unknown) {
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
 
-  if (!origin || origin !== request.nextUrl.origin) {
+  if (!isTrustedOrigin(origin)) {
     return privateJson(
       { error: "Недопустимый источник запроса." },
       403,

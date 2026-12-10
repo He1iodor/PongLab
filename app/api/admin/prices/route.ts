@@ -1,3 +1,4 @@
+import { isTrustedOrigin } from "@/lib/security/origin";
 import { NextRequest, NextResponse } from "next/server";
 import {
   requireStudioPermission,
@@ -275,10 +276,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const origin = request.headers.get("origin");
 
-  if (
-    !origin ||
-    origin !== new URL(request.url).origin
-  ) {
+  if (!isTrustedOrigin(origin)) {
     return errorResponse(
       "Недопустимый запрос.",
       403,
@@ -412,10 +410,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const origin = request.headers.get("origin");
 
-  if (
-    !origin ||
-    origin !== new URL(request.url).origin
-  ) {
+  if (!isTrustedOrigin(origin)) {
     return errorResponse(
       "Недопустимый запрос.",
       403,
@@ -565,10 +560,7 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const origin = request.headers.get("origin");
 
-  if (
-    !origin ||
-    origin !== new URL(request.url).origin
-  ) {
+  if (!isTrustedOrigin(origin)) {
     return errorResponse(
       "Недопустимый запрос.",
       403,
