@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionTokenFromRequest, resolveSessionUserId } from "@/lib/yookassa";
+import { isTrustedOrigin } from "@/lib/security/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -68,8 +69,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const origin = request.headers.get("origin");
-  if (!origin || origin !== request.nextUrl.origin) return reply({ error: "Недопустимый запрос." }, 403);
+ const origin = request.headers.get("origin");
+if (!isTrustedOrigin(origin)) {
+  return reply({ error: "Недопустимый запрос." }, 403);
+}
 
   const cfg = config();
   if (!cfg) return reply({ error: "Сервис временно недоступен." }, 503);
