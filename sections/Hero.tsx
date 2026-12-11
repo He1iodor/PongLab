@@ -9,10 +9,17 @@ import HowItWorksModal from "@/components/HowItWorksModal";
 import { useState, useEffect, useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 
+const headingLines = [
+  { text: "Тренируйся", accent: false },
+  { text: "умнее.", accent: false },
+  { text: "Играй сильнее.", accent: true },
+];
+
 export default function Hero() {
   const mouse = useRef({ x: 0, y: 0 });
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
   const glowRef = useRef<HTMLDivElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
   const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
@@ -37,13 +44,30 @@ export default function Hero() {
     return () => cancelAnimationFrame(animationFrame);
   }, []);
 
+  useEffect(() => {
+    if (prefersReducedMotion || !headingRef.current) return;
+
+    const heading = headingRef.current;
+    const updateLineWidth = () => {
+      const width = heading.scrollWidth;
+      heading.style.setProperty("--moving-line-distance", `${width + 10}px`);
+    };
+
+    updateLineWidth();
+
+    const observer = new ResizeObserver(updateLineWidth);
+    observer.observe(heading);
+
+    return () => observer.disconnect();
+  }, [prefersReducedMotion]);
+
   const reveal = (delay: number) => ({
     initial: prefersReducedMotion
       ? false
       : {
           opacity: 0,
-          y: 22,
-          filter: "blur(5px)",
+          y: 18,
+          filter: "blur(4px)",
         },
     animate: {
       opacity: 1,
@@ -51,7 +75,7 @@ export default function Hero() {
       filter: "blur(0px)",
     },
     transition: {
-      duration: prefersReducedMotion ? 0 : 0.7,
+      duration: prefersReducedMotion ? 0 : 0.65,
       delay: prefersReducedMotion ? 0 : delay,
       ease: "easeOut" as const,
     },
@@ -105,9 +129,13 @@ export default function Hero() {
           >
             {/* LEFT */}
             <div className="mx-auto w-full max-w-[700px] lg:mx-0">
+              {/* MOVING LETTERS — EFFECT 11 */}
               <motion.h1
-                {...reveal(0.1)}
+                ref={headingRef}
+                initial={prefersReducedMotion ? false : { opacity: 1 }}
+                animate={{ opacity: 1 }}
                 className="
+                  moving-letters-heading
                   mt-2 sm:mt-4 lg:mt-6
                   text-[clamp(2.25rem,5.8vw,6rem)]
                   font-black
@@ -115,17 +143,49 @@ export default function Hero() {
                   tracking-[-0.035em]
                 "
               >
-                Тренируйся
-                <br />
-                умнее.
-                <br />
-                <span className="text-[#8F5BFF]">
-                  Играй сильнее.
+                <span className="moving-letters-wrapper">
+                  <span className="moving-letters-line" aria-hidden="true" />
+                  {headingLines.map((line, lineIndex) => (
+                    <span
+                      key={line.text}
+                      className={`moving-letters-row block ${
+                        line.accent ? "text-[#8F5BFF]" : ""
+                      }`}
+                      aria-label={line.text}
+                    >
+                      {Array.from(line.text).map((letter, letterIndex) => {
+                        const globalIndex =
+                          headingLines
+                            .slice(0, lineIndex)
+                            .reduce(
+                              (total, previousLine) =>
+                                total + Array.from(previousLine.text).length,
+                              0,
+                            ) + letterIndex;
+
+                        return (
+                          <span
+                            key={`${lineIndex}-${letterIndex}`}
+                            className="moving-letters-letter"
+                            aria-hidden="true"
+                            style={
+                              {
+                                "--letter-index": globalIndex,
+                              } as React.CSSProperties
+                            }
+                          >
+                            {letter === " " ? "\u00A0" : letter}
+                          </span>
+                        );
+                      })}
+                    </span>
+                  ))}
                 </span>
               </motion.h1>
 
+              {/* DESCRIPTION */}
               <motion.p
-                {...reveal(0.3)}
+                {...reveal(1.65)}
                 className="
                   mt-[clamp(0.75rem,2vh,1.5rem)]
                   max-w-[620px]
@@ -138,48 +198,6 @@ export default function Hero() {
                 аналитикой и тысячами качественных повторений.
               </motion.p>
 
-              <motion.div
-                {...reveal(0.5)}
-                className="
-                  mt-[clamp(1rem,2.5vh,2rem)]
-                  flex flex-wrap gap-3 sm:gap-4
-                "
-              >
-                <Link
-                  href="/booking"
-                  className="
-                    inline-flex
-                    items-center
-                    justify-center
-                    rounded-2xl
-                    px-6 py-3 sm:px-8 sm:py-4
-                    text-sm sm:text-base
-                    font-semibold
-                    bg-[#6B30CE]
-                    hover:scale-105
-                    transition
-                  "
-                >
-                  Записаться
-                </Link>
-
-                <button
-                  onClick={() => setHowItWorksOpen(true)}
-                  className="
-                    rounded-2xl
-                    border border-white/10
-                    bg-white/5
-                    px-6 py-3 sm:px-8 sm:py-4
-                    text-sm sm:text-base
-                    backdrop-blur-xl
-                    hover:bg-white/10
-                    transition
-                  "
-                >
-                  Узнать больше
-                </button>
-              </motion.div>
-
               {/* STATS */}
               <div
                 className="
@@ -190,7 +208,13 @@ export default function Hero() {
               >
                 {/* STAT 1 */}
                 <motion.div
-                  {...reveal(0.65)}
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.3 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{
+                    duration: prefersReducedMotion ? 0 : 0.8,
+                    delay: prefersReducedMotion ? 0 : 1.9,
+                    ease: [0.215, 0.61, 0.355, 1],
+                  }}
                   className="relative min-w-0 rounded-2xl p-[1px] group"
                 >
                   <div
@@ -230,7 +254,13 @@ export default function Hero() {
 
                 {/* STAT 2 */}
                 <motion.div
-                  {...reveal(0.8)}
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.3 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{
+                    duration: prefersReducedMotion ? 0 : 0.8,
+                    delay: prefersReducedMotion ? 0 : 2.1,
+                    ease: [0.215, 0.61, 0.355, 1],
+                  }}
                   className="relative min-w-0 rounded-2xl p-[1px] group"
                 >
                   <div
@@ -270,7 +300,13 @@ export default function Hero() {
 
                 {/* STAT 3 */}
                 <motion.div
-                  {...reveal(0.95)}
+                  initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.3 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{
+                    duration: prefersReducedMotion ? 0 : 0.8,
+                    delay: prefersReducedMotion ? 0 : 2.3,
+                    ease: [0.215, 0.61, 0.355, 1],
+                  }}
                   className="relative min-w-0 rounded-2xl p-[1px] group"
                 >
                   <div
@@ -308,11 +344,93 @@ export default function Hero() {
                   </div>
                 </motion.div>
               </div>
+
+              {/* BUTTONS — APPEAR LAST */}
+              <motion.div
+                initial={
+                  prefersReducedMotion
+                    ? false
+                    : {
+                        opacity: 0,
+                        y: 35,
+                        scale: 0.92,
+                      }
+                }
+                animate={{
+                  opacity: 1,
+                  y: 0,
+                  scale: 1,
+                }}
+                transition={{
+                  duration: prefersReducedMotion ? 0 : 0.8,
+                  delay: prefersReducedMotion ? 0 : 2.65,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className="
+                  mt-[clamp(1.25rem,3vh,2rem)]
+                  flex flex-wrap items-center
+                  gap-6 sm:gap-10
+                "
+              >
+                <Link
+                  href="/booking"
+                  className="
+                    inline-flex
+                    items-center
+                    justify-center
+                    rounded-2xl
+                    px-6 py-3 sm:px-8 sm:py-4
+                    text-sm sm:text-base
+                    font-semibold
+                    bg-[#6B30CE]
+                    hover:scale-105
+                    transition
+                  "
+                >
+                  Записаться
+                </Link>
+
+                <button
+                  onClick={() => setHowItWorksOpen(true)}
+                  className="
+                    rounded-2xl
+                    border border-white/10
+                    bg-white/5
+                    px-6 py-3 sm:px-8 sm:py-4
+                    text-sm sm:text-base
+                    backdrop-blur-xl
+                    hover:bg-white/10
+                    transition
+                  "
+                >
+                  Узнать больше
+                </button>
+              </motion.div>
             </div>
 
             {/* RIGHT — ROBOT */}
             <motion.div
-              {...reveal(0.4)}
+              initial={
+                prefersReducedMotion
+                  ? false
+                  : {
+                      opacity: 0,
+                      y: 50,
+                      scale: 0.92,
+                      filter: "blur(12px)",
+                    }
+              }
+              animate={{
+                opacity: 1,
+                y: 0,
+                scale: 1,
+                filter: "blur(0px)",
+              }}
+              transition={{
+                duration: prefersReducedMotion ? 0 : 1.1,
+                delay: prefersReducedMotion ? 0 : 0.5,
+                ease: "easeOut",
+              }}
               className="
                 flex w-full
                 items-center justify-center
@@ -355,26 +473,15 @@ export default function Hero() {
 
                 {/* ANIMATED ROBOT */}
                 <motion.div
-                  initial={
+                  animate={
                     prefersReducedMotion
-                      ? false
-                      : {
-                          opacity: 0,
-                          y: 50,
-                          scale: 0.92,
-                          filter: "blur(12px)",
-                        }
+                      ? undefined
+                      : { y: [0, -10, 0] }
                   }
-                  animate={{
-                    opacity: 1,
-                    y: 0,
-                    scale: 1,
-                    filter: "blur(0px)",
-                  }}
                   transition={{
-                    duration: prefersReducedMotion ? 0 : 1.1,
-                    delay: prefersReducedMotion ? 0 : 0.5,
-                    ease: "easeOut",
+                    duration: 5,
+                    repeat: Infinity,
+                    ease: "easeInOut",
                   }}
                   className="
                     relative z-10
