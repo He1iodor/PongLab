@@ -47,7 +47,7 @@ export default function Navbar() {
 
   return (
     <>
-      <header className="fixed top-0 left-0 z-50 flex w-full justify-center">
+      <header className="fixed top-0 left-0 z-50 flex w-full justify-center navbar-entrance">
         <div
           className={`
             flex w-[94%] max-w-[1450px]
