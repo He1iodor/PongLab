@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, randomBytes } from "node:crypto";
+import { isTrustedOrigin } from "@/lib/security/origin";
 
 export const runtime = "nodejs";
 
@@ -38,6 +39,10 @@ async function dbRequest(path: string, init: RequestInit = {}) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!isTrustedOrigin(request.headers.get("origin"))) {
+    return errorResponse("Недопустимый запрос.", 403);
+  }
+
   try {
     const apiId = process.env.SMS_RU_API_ID;
 

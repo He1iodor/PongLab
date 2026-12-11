@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
+import { isTrustedOrigin } from "@/lib/security/origin";
 
 export const runtime = "nodejs";
 
@@ -29,6 +30,13 @@ function clearAuthCookies(response: NextResponse) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!isTrustedOrigin(request.headers.get("origin"))) {
+    return privateJson(
+      { error: "Недопустимый запрос." },
+      { status: 403 },
+    );
+  }
+
   const sessionToken = request.cookies.get("ponglab_session")?.value;
 
   if (!sessionToken || !/^[a-f0-9]{64}$/i.test(sessionToken)) {

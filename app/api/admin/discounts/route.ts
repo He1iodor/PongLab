@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformPermission } from "@/app/lib/admin-auth";
+import { isTrustedOrigin } from "@/lib/security/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -271,6 +272,10 @@ export async function GET(request: NextRequest) {
  * Создание кампании через атомарный RPC.
  */
 export async function POST(request: NextRequest) {
+  if (!isTrustedOrigin(request.headers.get("origin"))) {
+    return response({ error: "Недопустимый запрос." }, 403);
+  }
+
   return saveCampaign(request, null);
 }
 
@@ -280,6 +285,10 @@ export async function POST(request: NextRequest) {
  * Изменение существующей кампании через тот же атомарный RPC.
  */
 export async function PATCH(request: NextRequest) {
+  if (!isTrustedOrigin(request.headers.get("origin"))) {
+    return response({ error: "Недопустимый запрос." }, 403);
+  }
+
   let campaignId: string | null = null;
 
   try {

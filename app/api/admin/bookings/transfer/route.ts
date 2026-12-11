@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { isTrustedOrigin } from "@/lib/security/origin";
+import { getBookingGroupMembers } from "@/lib/booking-groups";
 import { requireAdminIdentity } from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
@@ -48,6 +49,8 @@ type TransferResult = {
   price_rub?: number;
   target_tariff_rub?: number;
   price_preserved?: boolean;
+  group_size?: number;
+  group_operations?: TransferResult[];
 };
 
 function errorResponse(message: string, status: number) {
@@ -229,6 +232,8 @@ function mapRpcError(error: RpcError): {
     message.includes("payment has already been started") ||
     message.includes("inconsistent payment status") ||
     message.includes("only active bookings")
+    || message.includes("only a complete paid hourly booking group")
+    || message.includes("no available table for the entire booking group")
   ) {
     return {
       message:
@@ -415,6 +420,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const groupMembers = await getBookingGroupMembers(config, booking.id);
+    if (groupMembers.length > 8) {
+      return errorResponse("Группа бронирований превышает допустимый размер.", 409);
+    }
+
     const [tables, studios] = await Promise.all([
       getRows<TableRow>(
         config.url,
@@ -453,6 +463,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         booking_id: booking.id,
+        booking_group_size: groupMembers.length,
         studio_id: sourceTable.studio_id,
         studio_name: studio.name,
         timezone: studio.timezone,
@@ -594,7 +605,7 @@ if (!isTrustedOrigin(origin)) {
     }
 
     const response = await fetch(
-      `${config.url}/rest/v1/rpc/owner_transfer_booking`,
+      `${config.url}/rest/v1/rpc/owner_transfer_booking_group`,
       {
         method: "POST",
         headers: {

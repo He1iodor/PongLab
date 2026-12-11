@@ -29,6 +29,8 @@ type AdminAccess = {
 
 type Booking = {
   id: string;
+  booking_group_size: number;
+  booking_group_first_id: string;
   client_phone: string | null;
   table_id: string;
   table_name: string;
@@ -545,7 +547,7 @@ export default function AdminBookingsPage() {
     }
 
     const confirmed = window.confirm(
-      `Изменить стол бронирования на «${selectedTable.name}»?\n\nДата, время и стоимость бронирования останутся прежними.`,
+      `Изменить стол ${booking.booking_group_size > 1 ? `всей группы из ${booking.booking_group_size} часов` : "бронирования"} на «${selectedTable.name}»?\n\nДата, время и стоимость останутся прежними.`,
     );
 
     if (!confirmed) return;
@@ -587,7 +589,9 @@ export default function AdminBookingsPage() {
       }
 
       setMessage(
-        `Стол бронирования изменён на «${selectedTable.name}». Дата, время и стоимость сохранены.`,
+        booking.booking_group_size > 1
+          ? `Для всей группы из ${booking.booking_group_size} часов назначен стол «${selectedTable.name}». Дата, время и стоимость сохранены.`
+          : `Стол бронирования изменён на «${selectedTable.name}». Дата, время и стоимость сохранены.`,
       );
 
       setTableChangeBookingId(null);
@@ -861,6 +865,8 @@ export default function AdminBookingsPage() {
 
           {!loadingBookings &&
             visibleBookings.map((booking) => {
+              const isBookingGroupActionRow =
+                booking.booking_group_first_id === booking.id;
               const canChangeTable = hasPermission(
                 booking.studio_id,
                 "bookings.change_table",
@@ -989,6 +995,7 @@ export default function AdminBookingsPage() {
                     )}
 
                   {canChangeTable &&
+                    isBookingGroupActionRow &&
                     ["pending_payment", "confirmed"].includes(
                       booking.effective_status,
                     ) && (
@@ -1006,7 +1013,9 @@ export default function AdminBookingsPage() {
                             ? "Загружаем столы…"
                             : tableChangeBookingId === booking.id
                               ? "Закрыть выбор стола"
-                              : "Изменить стол"}
+                              : booking.booking_group_size > 1
+                                ? "Изменить стол всей группы"
+                                : "Изменить стол"}
                         </button>
 
                         {tableChangeBookingId === booking.id && (
@@ -1017,7 +1026,9 @@ export default function AdminBookingsPage() {
 
                             <p className="mt-1 text-xs leading-5 text-white/50">
                               Доступны только свободные столы этого же
-                              клуба на время выбранного бронирования.
+                              клуба на время {booking.booking_group_size > 1
+                                ? "всей группы"
+                                : "бронирования"}.
                               Дата, время и стоимость не изменятся.
                             </p>
 
@@ -1107,10 +1118,14 @@ export default function AdminBookingsPage() {
                       </div>
                     )}
 
-                  {canTransfer && (
+                  {canTransfer &&
+                    isBookingGroupActionRow &&
+                    (booking.booking_group_size === 1 ||
+                      booking.effective_status === "confirmed") && (
                     <OwnerBookingTransfer
                       bookingId={booking.id}
                       effectiveStatus={booking.effective_status}
+                      bookingGroupSize={booking.booking_group_size}
                       onComplete={() => void loadBookings()}
                     />
                   )}

@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireOwner } from "@/app/lib/owner-auth";
 import { maxApiRequest, MaxApiError } from "@/lib/max/api";
+import { isTrustedOrigin } from "@/lib/security/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -180,6 +181,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!isTrustedOrigin(request.headers.get("origin"))) {
+    return json({ ok: false, error: "Недопустимый запрос." }, 403);
+  }
+
   const access = await requireOwner(request);
 
   if (!access.ok) return access.response;

@@ -17,6 +17,7 @@ type BookingRow = {
   payment_init_started_at: string | null;
   payment_id: string | null;
   payment_group_id: string | null;
+  booking_request_key: string | null;
   hold_expires_at: string | null;
   created_at: string;
   updated_at: string;
@@ -143,6 +144,10 @@ function uniqueIds(values: Array<string | null | undefined>) {
   return [...new Set(values.filter((value): value is string => Boolean(value)))];
 }
 
+function quotedPostgrestList(values: string[]) {
+  return `in.(${values.map((value) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`).join(",")})`;
+}
+
 function isManualResolutionRequired(
   metadata: Record<string, unknown> | null,
 ) {
@@ -227,7 +232,7 @@ export async function GET(request: NextRequest) {
       "bookings",
       {
         select:
-          "id,table_id,start_at,end_at,status,payment_status,funding_method,price_rub,payment_init_started_at,payment_id,payment_group_id,hold_expires_at,created_at,updated_at",
+          "id,table_id,start_at,end_at,status,payment_status,funding_method,price_rub,payment_init_started_at,payment_id,payment_group_id,booking_request_key,hold_expires_at,created_at,updated_at",
         user_id: `eq.${userId}`,
         booking_operation_id: "is.null",
         order: "start_at.desc",
@@ -243,6 +248,31 @@ export async function GET(request: NextRequest) {
     }
 
     const bookingIds = uniqueIds(rows.map((booking) => booking.id));
+    const bookingRequestKeys = uniqueIds(rows.map((booking) => booking.booking_request_key));
+    const bookingGroupRows = bookingRequestKeys.length > 0
+      ? await getRows<Pick<BookingRow, "id" | "booking_request_key" | "start_at" | "status">>(
+          config.url,
+          config.key,
+          "bookings",
+          {
+            select: "id,booking_request_key,start_at,status",
+            user_id: `eq.${userId}`,
+            booking_request_key: quotedPostgrestList(bookingRequestKeys),
+            status: "in.(pending_payment,confirmed)",
+            limit: "1000",
+          },
+        )
+      : [];
+    const bookingGroupMembersByKey = new Map<
+      string,
+      Array<Pick<BookingRow, "id" | "booking_request_key" | "start_at" | "status">>
+    >();
+    for (const booking of bookingGroupRows) {
+      if (!booking.booking_request_key) continue;
+      const members = bookingGroupMembersByKey.get(booking.booking_request_key) ?? [];
+      members.push(booking);
+      bookingGroupMembersByKey.set(booking.booking_request_key, members);
+    }
 
     // Transfer history remains separate from late-payment refunds.
     const operations = await getRows<BookingOperationRow>(
@@ -607,6 +637,14 @@ export async function GET(request: NextRequest) {
 
       return {
         id: booking.id,
+        booking_group_size: booking.booking_request_key
+          ? bookingGroupMembersByKey.get(booking.booking_request_key)?.length ?? 1
+          : 1,
+        booking_group_first_id: booking.booking_request_key
+          ? bookingGroupMembersByKey.get(booking.booking_request_key)
+              ?.slice()
+              .sort((left, right) => left.start_at.localeCompare(right.start_at))[0]?.id ?? booking.id
+          : booking.id,
         start_at: booking.start_at,
         end_at: booking.end_at,
         status: booking.status,

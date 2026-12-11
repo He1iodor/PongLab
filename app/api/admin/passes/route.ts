@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformPermission } from "@/app/lib/admin-auth";
+import { isTrustedOrigin } from "@/lib/security/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -218,6 +219,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!isTrustedOrigin(request.headers.get("origin"))) {
+    return response({ error: "Недопустимый запрос." }, 403);
+  }
+
   const access = await requirePlatformPermission(
     request,
     "passes.plans.manage",
@@ -332,6 +337,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  if (!isTrustedOrigin(request.headers.get("origin"))) {
+    return response({ error: "Недопустимый запрос." }, 403);
+  }
+
   const access = await requirePlatformPermission(
     request,
     "passes.plans.manage",

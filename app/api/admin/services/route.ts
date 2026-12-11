@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireStudioPermission } from "@/app/lib/admin-auth";
+import { isTrustedOrigin } from "@/lib/security/origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -303,6 +304,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  if (!isTrustedOrigin(request.headers.get("origin"))) {
+    return response({ error: "Недопустимый запрос." }, 403);
+  }
+
   let body: unknown;
 
   try {

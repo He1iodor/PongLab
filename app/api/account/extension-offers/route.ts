@@ -24,11 +24,20 @@ type OperationRow = {
 
 type BookingRow = {
   id: string;
+  booking_request_key: string | null;
   table_id: string;
   start_at: string;
   end_at: string;
   status: string;
   payment_status: string;
+};
+
+type BookingGroupRow = {
+  id: string;
+  booking_request_key: string;
+  start_at: string;
+  end_at: string;
+  status: string;
 };
 
 type TableRow = { id: string; name: string; studio_id: string };
@@ -113,11 +122,39 @@ export async function GET(request: NextRequest) {
       config.key,
       "bookings",
       {
-        select: "id,table_id,start_at,end_at,status,payment_status",
+        select: "id,booking_request_key,table_id,start_at,end_at,status,payment_status",
         id: `in.(${bookingIds.join(",")})`,
         user_id: `eq.${userId}`,
       },
     );
+    const bookingRequestKeys = unique(
+      bookings.map((booking) => booking.booking_request_key),
+    );
+    const groupedBookings = bookingRequestKeys.length > 0
+      ? await getRows<BookingGroupRow>(
+          config.url,
+          config.key,
+          "bookings",
+          {
+            select: "id,booking_request_key,start_at,end_at,status",
+            user_id: `eq.${userId}`,
+            booking_request_key: `in.(${bookingRequestKeys.map((value) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`).join(",")})`,
+            status: "in.(pending_payment,confirmed)",
+            limit: "1000",
+          },
+        )
+      : [];
+    const bookingGroupSizes = new Map<string, number>();
+    const bookingGroupMembers = new Map<string, BookingGroupRow[]>();
+    for (const booking of groupedBookings) {
+      bookingGroupSizes.set(
+        booking.booking_request_key,
+        (bookingGroupSizes.get(booking.booking_request_key) ?? 0) + 1,
+      );
+      const members = bookingGroupMembers.get(booking.booking_request_key) ?? [];
+      members.push(booking);
+      bookingGroupMembers.set(booking.booking_request_key, members);
+    }
     const tables = await getRows<TableRow>(
       config.url,
       config.key,
@@ -149,7 +186,16 @@ export async function GET(request: NextRequest) {
         !studio ||
         booking.status !== "confirmed" ||
         booking.payment_status !== "succeeded" ||
-        booking.end_at !== operation.source_end_at
+        booking.end_at !== operation.source_end_at ||
+        (booking.booking_request_key !== null && (() => {
+          const members = bookingGroupMembers.get(booking.booking_request_key) ?? [];
+          const groupSize = bookingGroupSizes.get(booking.booking_request_key) ?? 1;
+          const orderedMembers = members
+            .slice()
+            .sort((left, right) => left.end_at.localeCompare(right.end_at));
+          const lastMember = orderedMembers[orderedMembers.length - 1];
+          return groupSize >= 8 || lastMember?.id !== booking.id;
+        })())
       ) return [];
 
       const metadata = operation.metadata ?? {};

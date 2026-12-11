@@ -1,6 +1,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { isTrustedOrigin } from "@/lib/security/origin";
+import {
+  getBookingGroupMembers,
+} from "@/lib/booking-groups";
 import { requireAdminIdentity } from "@/app/lib/admin-auth";
 
 export const runtime = "nodejs";
@@ -348,6 +351,20 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const groupMembers = await getBookingGroupMembers(config, booking.id);
+    if (groupMembers.length > 8) {
+      return errorResponse("Группа бронирований превышает допустимый размер.", 409);
+    }
+    const groupIds = groupMembers.map((member) => member.id);
+    const groupStartAt = groupMembers.reduce(
+      (earliest, member) => member.start_at < earliest ? member.start_at : earliest,
+      booking.start_at,
+    );
+    const groupEndAt = groupMembers.reduce(
+      (latest, member) => member.end_at > latest ? member.end_at : latest,
+      booking.end_at,
+    );
+
     const tables = await getRows<TableRow>(
       config.url,
       config.key,
@@ -381,10 +398,12 @@ export async function GET(request: NextRequest) {
       {
         select: "id,table_id",
         table_id: buildInFilter(tableIds),
-        id: `neq.${booking.id}`,
+        id: groupIds.length > 1
+          ? `not.in.(${groupIds.join(",")})`
+          : `neq.${booking.id}`,
         status: "in.(pending_payment,confirmed)",
-        start_at: `lt.${booking.end_at}`,
-        end_at: `gt.${booking.start_at}`,
+        start_at: `lt.${groupEndAt}`,
+        end_at: `gt.${groupStartAt}`,
         limit: "2000",
       },
     );
@@ -405,6 +424,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         booking_id: booking.id,
+        booking_group_size: groupMembers.length,
         current_table_id: booking.table_id,
         tables: result,
       },
@@ -540,7 +560,7 @@ if (!isTrustedOrigin(origin)) {
     }
 
     const response = await fetch(
-      `${config.url}/rest/v1/rpc/owner_change_booking_table`,
+      `${config.url}/rest/v1/rpc/owner_change_booking_table_group`,
       {
         method: "POST",
         headers: {

@@ -95,16 +95,6 @@ type HoldResult = {
   pass_hours_reserved?: number;
 };
 
-type BookingGroup = {
-  slot: Slot;
-  start_at: string;
-  end_at: string;
-  starts_at: string;
-  ends_at: string;
-  duration_minutes: 60;
-  price_rub: number;
-};
-
 type BookingDraft = {
   version: 1;
   saved_at: number;
@@ -335,6 +325,22 @@ export default function BookingCalendar({
     [resolvedSelectedSlots],
   );
 
+  const bookingSelectionIsContinuous = bookingGroups.every(
+    (group, index) =>
+      index === 0 ||
+      Date.parse(group.start_at) === Date.parse(bookingGroups[index - 1].end_at),
+  );
+  const commonAvailableTableIds = useMemo(() => {
+    if (bookingGroups.length === 0) return [] as string[];
+    return bookingGroups.slice(1).reduce(
+      (common, group) => {
+        const available = new Set(group.slot.available_tables.map((table) => table.id));
+        return common.filter((tableId) => available.has(tableId));
+      },
+      bookingGroups[0].slot.available_tables.map((table) => table.id),
+    );
+  }, [bookingGroups]);
+
   const totalPrice = bookingGroups.reduce(
     (total, group) => total + group.price_rub,
     0,
@@ -378,6 +384,12 @@ export default function BookingCalendar({
     resolvedSelectedSlots.some(
       ({ slot }) => slot.available_tables.length === 0,
     );
+  const hasInvalidBookingSelection =
+    bookingGroups.length > 0 &&
+    (bookingGroups.length < 2 ||
+      bookingGroups.length > 8 ||
+      !bookingSelectionIsContinuous ||
+      commonAvailableTableIds.length === 0);
 
   const maxDate = selectedStudio
     ? dateInTimezone(
@@ -736,43 +748,85 @@ export default function BookingCalendar({
 
     if (slot.available_tables.length === 0) return;
 
-    setSelectedSlots((current) => {
-      const exists = current.some((selection) => selection.key === key);
+    const exists = selectedSlots.some((selection) => selection.key === key);
+    const currentSlots = resolvedSelectedSlots.map(({ slot: selected }) => selected);
 
-      if (exists) {
-        return current.filter((selection) => selection.key !== key);
+    if (exists) {
+      const isEdge =
+        currentSlots[0]?.start_at === slot.start_at ||
+        currentSlots[currentSlots.length - 1]?.start_at === slot.start_at;
+      if (!isEdge && currentSlots.length > 1) {
+        setSelectionError("Бронь должна оставаться непрерывной. Снимите выбор с крайнего часа.");
+        return;
+      }
+      setBookingRequestKey("");
+      setSelectedSlots(selectedSlots.filter((selection) => selection.key !== key));
+      return;
+    }
+
+    if (selectedSlots.length >= 8) {
+      setSelectionError("За один заказ можно выбрать от 2 до 8 последовательных часовых слотов.");
+      return;
+    }
+
+    if (currentSlots.length !== selectedSlots.length) {
+      setSelectionError("Обновите календарь и выберите непрерывный интервал заново.");
+      return;
+    }
+
+    const isCurrentSelectionContinuous = currentSlots.every(
+      (selected, index) =>
+        index === 0 ||
+        Date.parse(selected.start_at) === Date.parse(currentSlots[index - 1].end_at),
+    );
+    if (!isCurrentSelectionContinuous) {
+      setSelectionError("Уберите несмежные часы и выберите новый непрерывный интервал.");
+      return;
+    }
+
+    if (currentSlots.length > 0) {
+      const first = currentSlots[0];
+      const last = currentSlots[currentSlots.length - 1];
+      const extendsSelection =
+        Date.parse(slot.end_at) === Date.parse(first.start_at) ||
+        Date.parse(slot.start_at) === Date.parse(last.end_at);
+      if (!extendsSelection) {
+        setSelectionError("Выбирайте только соседний час до или после непрерывной брони.");
+        return;
       }
 
-      if (current.length >= 10) {
-        setSelectionError("За один заказ можно выбрать не более 10 часовых слотов.");
-        return current;
+      const commonTableIds = new Set(first.available_tables.map((table) => table.id));
+      for (const selectedSlot of [...currentSlots.slice(1), slot]) {
+        const availableTableIds = new Set(selectedSlot.available_tables.map((table) => table.id));
+        for (const tableId of commonTableIds) {
+          if (!availableTableIds.has(tableId)) commonTableIds.delete(tableId);
+        }
       }
-
-      const candidateStart = Date.parse(slot.start_at);
-      const candidateEnd = Date.parse(slot.end_at);
-      const overlaps = current.some((selection) => {
-        const selected = slots.find(
-          (item) => item.start_at === selection.key.split("|")[0],
-        );
-        if (!selected) return false;
-        const selectedStart = Date.parse(selected.start_at);
-        const selectedEnd = Date.parse(selected.end_at);
-        return candidateStart < selectedEnd && candidateEnd > selectedStart;
-      });
-
-      if (overlaps) {
-        setSelectionError(
-          "Этот слот пересекается с уже выбранным временем. Снимите пересекающийся выбор или выберите другое время.",
-        );
-        return current;
+      if (commonTableIds.size === 0) {
+        setSelectionError("На весь непрерывный интервал нет одного свободного стола. Выберите другое время.");
+        return;
       }
+    }
 
-      return [...current, { key }];
-    });
+    setBookingRequestKey("");
+    setSelectedSlots([...selectedSlots, { key }]);
   };
 
   const createHold = async () => {
     if (!selectedStudio || !date || bookingGroups.length === 0) return;
+
+    if (bookingGroups.length < 2 || bookingGroups.length > 8) {
+      setHoldError("Выберите от 2 до 8 последовательных часовых слотов.");
+      return;
+    }
+    if (!bookingSelectionIsContinuous) {
+      setHoldError("Выбранные часы должны идти подряд.");
+      return;
+    }
+    if (commonAvailableTableIds.length === 0) {
+      setHoldError("На весь интервал нет одного свободного стола. Измените выбор времени.");
+      return;
+    }
 
     if (hasUnavailableSelectedSlots) {
       setHoldError(
@@ -1095,7 +1149,7 @@ export default function BookingCalendar({
           <div>
             <h3 className="font-semibold text-white">Свободное время</h3>
             <p className="mt-1 text-xs text-white/40">
-              Продолжительность каждого слота — 60 минут. Можно выбрать несколько часов.
+              Бронь длится от 2 до 8 последовательных часов. Один стол назначается на весь интервал.
             </p>
           </div>
           <button
@@ -1134,6 +1188,7 @@ export default function BookingCalendar({
                   key={key}
                   type="button"
                   disabled={!available}
+                  aria-pressed={selected}
                   onClick={() => toggleSlot(slot)}
                   className={`rounded-xl border p-3 text-left transition ${
                     selected
@@ -1163,8 +1218,18 @@ export default function BookingCalendar({
         )}
 
         {selectionError && (
-          <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs text-amber-100">
+          <p role="alert" className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs text-amber-100">
             {selectionError}
+          </p>
+        )}
+        {selectedSlots.length > 0 && bookingGroups.length < 2 && (
+          <p role="status" className="mt-3 rounded-lg border border-white/10 bg-white/[0.03] p-3 text-xs text-white/55">
+            Выберите ещё один соседний час, чтобы забронировать минимум 2 часа подряд.
+          </p>
+        )}
+        {bookingGroups.length > 1 && commonAvailableTableIds.length === 0 && (
+          <p role="alert" className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs text-amber-100">
+            Для этих часов нет одного свободного стола на весь интервал. Измените начальный или конечный час.
           </p>
         )}
       </div>
@@ -1440,7 +1505,7 @@ export default function BookingCalendar({
             <button
               type="button"
               onClick={() => void createHold()}
-              disabled={creatingHold || creatingPayment || !offerAccepted || hasUnavailableSelectedSlots || (fundingMethod === "pass" && (passInsufficient || loadingPasses)) || Boolean(unavailableService)}
+              disabled={creatingHold || creatingPayment || !offerAccepted || hasUnavailableSelectedSlots || hasInvalidBookingSelection || (fundingMethod === "pass" && (passInsufficient || loadingPasses)) || Boolean(unavailableService)}
               className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#7540D8] px-5 text-sm font-semibold text-white transition hover:bg-[#8753E8] disabled:cursor-not-allowed disabled:opacity-45"
             >
               {creatingHold ? <RefreshCw size={16} className="animate-spin" /> : <CalendarDays size={16} />}

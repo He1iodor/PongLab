@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import Navbar from "@/components/Navbar";
 import Hero from "@/sections/Hero";
+import HowItWorks from "@/sections/HowItWorks";
+import AnalyticsPreview from "@/sections/AnalyticsPreview";
+import Benefits from "@/sections/Benefits";
+import CTA from "@/sections/CTA";
 
 export const metadata: Metadata = {
   title: "Настольный теннис с роботом-тренажёром",
@@ -22,7 +26,13 @@ export default function HomePage() {
   return (
     <>
       <Navbar />
-      <Hero />
+      <main>
+        <Hero />
+        <HowItWorks />
+        <AnalyticsPreview />
+        <Benefits />
+        <CTA />
+      </main>
     </>
   );
 }

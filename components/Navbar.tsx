@@ -9,6 +9,7 @@ import WhyPongLabModal from "@/components/WhyPongLabModal";
 import TariffsModal from "@/components/tariffs/TariffsModal";
 import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
 const navItems = [
   { title: "Принцип работы", href: "/how-it-works" },
@@ -25,6 +26,7 @@ export default function Navbar() {
   const [whyOpen, setWhyOpen] = useState(false);
   const [tariffsOpen, setTariffsOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const prefersReducedMotion = useReducedMotion() ?? false;
 
   useEffect(() => {
     const handler = () => {
@@ -47,7 +49,13 @@ export default function Navbar() {
 
   return (
     <>
-      <header className="fixed top-0 left-0 z-50 flex w-full justify-center">
+      <motion.header
+        initial={prefersReducedMotion ? false : { opacity: 1, y: -22, rotateX: -10 }}
+        animate={{ opacity: 1, y: 0, rotateX: 0 }}
+        transition={{ duration: prefersReducedMotion ? 0 : 0.78, delay: prefersReducedMotion ? 0 : 0.08, ease: "easeOut" }}
+        style={{ transformPerspective: 1000, transformOrigin: "top center" }}
+        className="fixed top-0 left-0 z-50 flex w-full justify-center"
+      >
         <div
           className={`
             flex w-[94%] max-w-[1450px]
@@ -209,11 +217,19 @@ export default function Navbar() {
             </button>
           </div>
         </div>
-      </header>
+      </motion.header>
 
       {/* Мобильное меню */}
+      <AnimatePresence>
       {mobileOpen && (
-        <div className="fixed inset-0 z-[100] flex flex-col overflow-y-auto bg-[#090B18] text-white">
+        <motion.div
+          key="mobile-navigation"
+          initial={prefersReducedMotion ? false : { opacity: 0, y: -14 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -14 }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: "easeOut" }}
+          className="fixed inset-0 z-[100] flex flex-col overflow-y-auto bg-[#090B18] text-white"
+        >
           <div className="flex items-center justify-between p-5 sm:p-6">
             <Link
               href="/"
@@ -320,8 +336,9 @@ export default function Navbar() {
               Личный кабинет
             </button>
           </nav>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* Модальные окна */}
       <HowItWorksModal

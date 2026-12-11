@@ -150,7 +150,7 @@ function parseRequestedGroups(data: Record<string, unknown>): RequestedGroup[] |
     : typeof data.start_at === "string"
       ? [{ start_at: data.start_at, duration_minutes: data.duration_minutes }]
       : null;
-  if (!rawGroups || rawGroups.length < 1 || rawGroups.length > 10) return null;
+  if (!rawGroups || rawGroups.length < 2 || rawGroups.length > 8) return null;
 
   const groups: RequestedGroup[] = [];
   for (const raw of rawGroups) {
@@ -163,7 +163,7 @@ function parseRequestedGroups(data: Record<string, unknown>): RequestedGroup[] |
     ) return null;
     groups.push({ start_at: new Date(item.start_at).toISOString(), duration_minutes: 60 });
   }
-  return groups;
+  return groups.sort((left, right) => Date.parse(left.start_at) - Date.parse(right.start_at));
 }
 
 function parseServiceIds(value: unknown): string[] | null {
@@ -266,10 +266,15 @@ export async function POST(request: NextRequest) {
   if (!isUuid(studioId)) return errorResponse("Не удалось определить клуб.", 400);
   if (!isValidDate(date)) return errorResponse("Укажите корректную дату бронирования.", 400);
   if (!groups) {
-    return errorResponse("Переданы некорректные слоты. Каждый слот должен длиться ровно 60 минут. Обновите календарь и попробуйте снова.", 400);
+    return errorResponse("Выберите от 2 до 8 слотов по 60 минут. Обновите календарь и попробуйте снова.", 400);
   }
   if (new Set(groups.map((group) => group.start_at)).size !== groups.length) {
     return errorResponse("Один и тот же временной слот выбран несколько раз.", 400);
+  }
+  if (groups.some((group, index) =>
+    index > 0 && Date.parse(group.start_at) !== Date.parse(groups[index - 1].start_at) + 60 * 60_000,
+  )) {
+    return errorResponse("Выберите от 2 до 8 последовательных часовых слотов.", 400);
   }
 
   if (
@@ -416,43 +421,59 @@ export async function POST(request: NextRequest) {
       return errorResponse("У клуба некорректно настроено время удержания брони.", 503);
     }
 
-    // Для каждого часа сервер повторно проверяет доступность и сам выбирает первый свободный стол.
-    const validated: Array<{ table_id: string; start_at: string; end_at: string; price_rub: number }> = [];
-    for (const group of groups) {
-      const availabilityUrl = new URL("/api/availability", request.url);
-      availabilityUrl.searchParams.set("studio_id", studioId);
-      availabilityUrl.searchParams.set("date", date);
-      availabilityUrl.searchParams.set("duration_minutes", "60");
-      const availabilityResponse = await getAvailability(
-        new NextRequest(availabilityUrl, {
-          headers: { "x-ponglab-internal-availability": createInternalAvailabilityToken(config.key) },
-        }),
+    // Recheck the whole interval at once, then choose a table that is free for every hour.
+    const availabilityUrl = new URL("/api/availability", request.url);
+    availabilityUrl.searchParams.set("studio_id", studioId);
+    availabilityUrl.searchParams.set("date", date);
+    availabilityUrl.searchParams.set("duration_minutes", "60");
+    const availabilityResponse = await getAvailability(
+      new NextRequest(availabilityUrl, {
+        headers: { "x-ponglab-internal-availability": createInternalAvailabilityToken(config.key) },
+      }),
+    );
+    const availabilityData = await availabilityResponse.json().catch(() => ({}));
+    if (!availabilityResponse.ok) {
+      return errorResponse(
+        availabilityData.error || "Не удалось проверить доступность слота.",
+        availabilityResponse.status,
       );
-      const availabilityData = await availabilityResponse.json().catch(() => ({}));
-      if (!availabilityResponse.ok) {
-        return errorResponse(
-          availabilityData.error || "Не удалось проверить доступность слота.",
-          availabilityResponse.status,
-        );
-      }
-      const slots = Array.isArray(availabilityData.slots) ? availabilityData.slots as AvailableSlot[] : [];
-      const slot = slots.find((candidate) =>
+    }
+
+    const availableSlots = Array.isArray(availabilityData.slots)
+      ? availabilityData.slots as AvailableSlot[]
+      : [];
+    const selectedAvailability: AvailableSlot[] = [];
+    for (const group of groups) {
+      const slot = availableSlots.find((candidate) =>
         Date.parse(candidate.start_at) === Date.parse(group.start_at) &&
         Number(candidate.duration_minutes) === 60 &&
-        Array.isArray(candidate.available_tables) && candidate.available_tables.length > 0,
+        Array.isArray(candidate.available_tables) && candidate.available_tables.length > 0 &&
+        Date.parse(candidate.end_at) === Date.parse(candidate.start_at) + 60 * 60_000 &&
+        Number.isFinite(Number(candidate.price_rub)) && Number(candidate.price_rub) > 0,
       );
-      const assignedTable = slot?.available_tables[0];
-      if (!slot || !assignedTable?.id) {
+      if (!slot) {
         console.error("Booking hold slot is no longer available.");
         return errorResponse("Один из выбранных часовых слотов уже недоступен или тариф изменился. Обновите календарь.", 409);
       }
-      validated.push({
-        table_id: assignedTable.id,
-        start_at: slot.start_at,
-        end_at: slot.end_at,
-        price_rub: Number(slot.price_rub),
-      });
+      selectedAvailability.push(slot);
     }
+
+    let commonTableIds = selectedAvailability[0].available_tables.map((table) => table.id);
+    for (const slot of selectedAvailability.slice(1)) {
+      const availableIds = new Set(slot.available_tables.map((table) => table.id));
+      commonTableIds = commonTableIds.filter((tableId) => availableIds.has(tableId));
+    }
+    if (commonTableIds.length === 0) {
+      return errorResponse("На весь выбранный интервал нет одного свободного стола. Измените время бронирования.", 409);
+    }
+
+    const assignedTableId = commonTableIds[0];
+    const validated = selectedAvailability.map((slot) => ({
+      table_id: assignedTableId,
+      start_at: slot.start_at,
+      end_at: slot.end_at,
+      price_rub: Number(slot.price_rub),
+    }));
 
     const holdExpiresAt = new Date(Date.now() + holdMinutes * 60_000).toISOString();
 

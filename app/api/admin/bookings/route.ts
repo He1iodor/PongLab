@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { isTrustedOrigin } from "@/lib/security/origin";
+import { getBookingGroupSize } from "@/lib/booking-groups";
 import {
   requireAdminIdentity,
 } from "@/app/lib/admin-auth";
@@ -11,6 +12,7 @@ export const dynamic = "force-dynamic";
 type BookingRow = {
   id: string;
   user_id: string;
+  booking_request_key: string | null;
   table_id: string;
   start_at: string;
   end_at: string;
@@ -163,6 +165,10 @@ async function hasStudioPermission(
 
 function buildInFilter(ids: string[]) {
   return `in.(${ids.join(",")})`;
+}
+
+function quotedPostgrestList(values: string[]) {
+  return `in.(${values.map((value) => `"${value.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`).join(",")})`;
 }
 
 async function getAllowedStudioIds(
@@ -359,7 +365,7 @@ export async function GET(request: NextRequest) {
 
     const bookingParams: Record<string, string> = {
       select:
-        "id,user_id,table_id,start_at,end_at,status,payment_status,price_rub,payment_provider,payment_id,payment_init_started_at,hold_expires_at,customer_comment,created_at,updated_at",
+        "id,user_id,booking_request_key,table_id,start_at,end_at,status,payment_status,price_rub,payment_provider,payment_id,payment_init_started_at,hold_expires_at,customer_comment,created_at,updated_at",
       order: "created_at.desc",
       limit: "500",
       table_id: buildInFilter(tableIds),
@@ -377,6 +383,37 @@ export async function GET(request: NextRequest) {
     const relevantBookings = bookingRows.filter((booking) =>
       selectedTableIds.has(booking.table_id),
     );
+
+    const bookingRequestKeys = [
+      ...new Set(
+        relevantBookings
+          .map((booking) => booking.booking_request_key)
+          .filter((key): key is string => Boolean(key)),
+      ),
+    ];
+    const groupRows = bookingRequestKeys.length
+      ? await getRows<Pick<BookingRow, "id" | "user_id" | "booking_request_key" | "start_at" | "status">>(
+          config.url,
+          config.key,
+          "bookings",
+          {
+            select: "id,user_id,booking_request_key,start_at,status",
+            booking_request_key: quotedPostgrestList(bookingRequestKeys),
+            status: "in.(pending_payment,confirmed)",
+            order: "start_at.asc,id.asc",
+            limit: "2000",
+          },
+        )
+      : [];
+
+    const groupMembers = new Map<string, Array<Pick<BookingRow, "id" | "start_at">>>();
+    for (const row of groupRows) {
+      if (!row.booking_request_key) continue;
+      const groupMapKey = `${row.user_id}:${row.booking_request_key}`;
+      const members = groupMembers.get(groupMapKey) ?? [];
+      members.push({ id: row.id, start_at: row.start_at });
+      groupMembers.set(groupMapKey, members);
+    }
 
     const tableMap = new Map(
       tables.map((table) => [table.id, table]),
@@ -464,10 +501,22 @@ export async function GET(request: NextRequest) {
 
       const financialVisible =
         visibility?.financial === true;
+      const groupMapKey = booking.booking_request_key
+        ? `${booking.user_id}:${booking.booking_request_key}`
+        : "";
+      const bookingMembers = groupMapKey
+        ? groupMembers.get(groupMapKey)
+        : null;
 
       return {
         id: booking.id,
         user_id: booking.user_id,
+        booking_group_size: booking.booking_request_key
+          ? bookingMembers?.length ?? 1
+          : 1,
+        booking_group_first_id: booking.booking_request_key
+          ? bookingMembers?.[0]?.id ?? booking.id
+          : booking.id,
 
         client_phone:
           visibility?.phone === true
@@ -642,6 +691,12 @@ if (!isTrustedOrigin(origin)) {
       );
     }
 
+    const bookingGroupSize = await getBookingGroupSize(
+      config,
+      data.booking_id,
+      current.user_id,
+    );
+
     if (
       current.status !== "pending_payment" ||
       current.payment_status !== "pending" ||
@@ -651,6 +706,59 @@ if (!isTrustedOrigin(origin)) {
       return errorResponse(
         "Эту бронь нельзя отменить автоматически: платёж мог начаться или бронь уже подтверждена.",
         409,
+      );
+    }
+
+    if (bookingGroupSize > 1) {
+      const cancelGroupResponse = await fetch(
+        `${config.url}/rest/v1/rpc/cancel_unpaid_booking_hold`,
+        {
+          method: "POST",
+          headers: apiHeaders(config.key),
+          body: JSON.stringify({
+            p_booking_id: data.booking_id,
+            p_user_id: current.user_id,
+          }),
+          cache: "no-store",
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      const cancellation: unknown = await cancelGroupResponse.json().catch(() => null);
+      if (!cancelGroupResponse.ok || !cancellation || typeof cancellation !== "object") {
+        console.error("Admin grouped hold cancellation failed:", cancelGroupResponse.status);
+        return errorResponse("Не удалось отменить многочасовой резерв.", 503);
+      }
+
+      const state = (cancellation as Record<string, unknown>).state;
+      if (state === "expired") {
+        return errorResponse("Время временного резерва истекло. Слоты уже освобождены.", 409);
+      }
+      if (state !== "cancelled" && state !== "already_cancelled") {
+        return errorResponse(
+          "Оплата уже начата или состояние резерва изменилось. Обновите список и попробуйте снова.",
+          409,
+        );
+      }
+
+      const updatedRows = await getRows<BookingRow>(
+        config.url,
+        config.key,
+        "bookings",
+        {
+          select:
+            "id,status,payment_status,payment_id,payment_init_started_at,user_id,table_id,start_at,end_at,price_rub,payment_provider,hold_expires_at,customer_comment,created_at,updated_at",
+          id: `eq.${data.booking_id}`,
+          user_id: `eq.${current.user_id}`,
+          limit: "1",
+        },
+      );
+      if (updatedRows.length === 0) {
+        return errorResponse("Резерв отменён, но не удалось перечитать его состояние.", 503);
+      }
+
+      return NextResponse.json(
+        { success: true, booking: updatedRows[0] },
+        { headers: { "Cache-Control": "no-store" } },
       );
     }
 

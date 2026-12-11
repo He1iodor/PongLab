@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isTrustedOrigin } from "@/lib/security/origin";
+import { getBookingGroupSize } from "@/lib/booking-groups";
 import {
   getSessionTokenFromRequest,
   isUuid,
@@ -51,6 +52,53 @@ if (!isTrustedOrigin(origin)) {
   if (!isUuid(operationId)) return errorResponse("Некорректное предложение.", 400);
 
   try {
+    const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/+$/, "");
+    const serviceKey = process.env.SUPABASE_SECRET_KEY;
+    if (!supabaseUrl || !serviceKey) {
+      return errorResponse("Сервис временно недоступен.", 503);
+    }
+
+    const operationUrl = new URL(`${supabaseUrl}/rest/v1/booking_operations`);
+    operationUrl.searchParams.set("select", "booking_id");
+    operationUrl.searchParams.set("id", `eq.${operationId}`);
+    operationUrl.searchParams.set("user_id", `eq.${userId}`);
+    operationUrl.searchParams.set("operation_type", "eq.extension_offer");
+    operationUrl.searchParams.set("limit", "1");
+
+    const operationResponse = await fetch(operationUrl, {
+      headers: {
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!operationResponse.ok) {
+      return errorResponse("Не удалось проверить предложение продления.", 503);
+    }
+
+    const operations: unknown = await operationResponse.json();
+    if (!Array.isArray(operations)) {
+      return errorResponse("Не удалось проверить предложение продления.", 503);
+    }
+
+    const operation = operations[0] as { booking_id?: unknown } | undefined;
+    if (!operation || typeof operation.booking_id !== "string") {
+      return errorResponse("Предложение больше недоступно.", 409);
+    }
+
+    const bookingGroupSize = await getBookingGroupSize(
+      { url: supabaseUrl, key: serviceKey },
+      operation.booking_id,
+      userId,
+    );
+    if (bookingGroupSize >= 8) {
+      return errorResponse(
+        "Для этого заказа достигнут предел в 8 последовательных часов.",
+        409,
+      );
+    }
+
     const result = await supabaseRpc<{
       state?: string;
       operation_id?: string;

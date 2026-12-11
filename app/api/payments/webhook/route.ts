@@ -34,6 +34,8 @@ type BookingOperationRow = {
   id: string;
   operation_type: string;
   booking_id: string;
+  user_id: string;
+  metadata: Record<string, unknown> | null;
 };
 
 type SupabaseConfig = {
@@ -187,7 +189,7 @@ async function getRefundOperation(
   const rows = await supabaseSelect<BookingOperationRow>(
     "booking_operations",
     {
-      select: "id,operation_type,booking_id",
+      select: "id,operation_type,booking_id,user_id,metadata",
       id: `eq.${operationId}`,
       limit: "2",
     },
@@ -197,7 +199,8 @@ async function getRefundOperation(
     rows.length !== 1 ||
     rows[0].id !== operationId ||
     typeof rows[0].operation_type !== "string" ||
-    !isUuid(rows[0].booking_id)
+    !isUuid(rows[0].booking_id) ||
+    !isUuid(rows[0].user_id)
   ) {
     throw new Error("Booking operation could not be identified.");
   }
@@ -397,7 +400,24 @@ async function processRefundNotification(
         databaseResult === "completed" ||
         databaseResult === "already_completed"
       ) {
-        await prepareAndStartBookingServiceRefund(operation.booking_id);
+        const groupKey = operation.metadata?.group_cancellation_key;
+        if (typeof groupKey === "string" && groupKey.length > 0) {
+          const members = await supabaseSelect<{ id: string }>("bookings", {
+            select: "id",
+            booking_request_key: `eq.${groupKey}`,
+            user_id: `eq.${operation.user_id}`,
+            order: "start_at.asc,id.asc",
+            limit: "8",
+          });
+          for (const member of members) {
+            if (!isUuid(member.id)) {
+              throw new Error("Grouped booking ID is invalid for service refund.");
+            }
+            await prepareAndStartBookingServiceRefund(member.id);
+          }
+        } else {
+          await prepareAndStartBookingServiceRefund(operation.booking_id);
+        }
       }
     } else if (operationType === "service_refund") {
       databaseResult = await supabaseRpc<string>(

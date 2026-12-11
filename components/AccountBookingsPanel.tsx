@@ -22,6 +22,8 @@ import {
 
 type Booking = {
   id: string;
+  booking_group_size: number;
+  booking_group_first_id: string;
   start_at: string;
   end_at: string;
   status: string;
@@ -171,6 +173,8 @@ function canCancelBooking(booking: Booking, now: number) {
   const start = Date.parse(booking.start_at);
 
   return (
+    (booking.booking_group_size <= 1 ||
+      booking.id === booking.booking_group_first_id) &&
     booking.status === "confirmed" &&
     booking.payment_status === "succeeded" &&
     Number.isFinite(start) &&
@@ -801,11 +805,13 @@ export default function AccountBookingsPanel({
 
             const canShowTransfer =
               confirmed &&
+              booking.booking_group_size <= 1 &&
               !booking.transfer_used &&
               !booking.transfer_blocked;
 
             const canRecoverTransfer =
               confirmed &&
+              booking.booking_group_size <= 1 &&
               !booking.transfer_used &&
               !booking.transfer_manual_resolution_required &&
               !booking.late_payment_refund_active &&
@@ -902,6 +908,18 @@ export default function AccountBookingsPanel({
                     <TransferStatus booking={booking} />
 
                     {showTransferActions &&
+                      booking.id === booking.booking_group_first_id &&
+                      booking.booking_group_size > 1 &&
+                      !booking.transfer_used &&
+                      !booking.transfer_blocked && (
+                        <div className="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3">
+                          <p className="text-xs leading-5 text-amber-100/85">
+                            Перенос всей группы выполняет администратор клуба.
+                          </p>
+                        </div>
+                      )}
+
+                    {showTransferActions &&
                       (canShowTransfer || canRecoverTransfer) && (
                         <BookingTransferAction
                           bookingId={booking.id}
@@ -957,6 +975,15 @@ export default function AccountBookingsPanel({
 
                 <LatePaymentRefundStatus booking={booking} />
 
+                {booking.id === booking.booking_group_first_id &&
+                  booking.booking_group_size > 1 &&
+                  ["pending_payment", "confirmed"].includes(booking.status) &&
+                  Date.parse(booking.start_at) > now + 24 * 60 * 60 * 1000 && (
+                    <p className="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs leading-5 text-amber-100/80">
+                      Отмена этой многочасовой брони обрабатывает всю группу целиком.
+                    </p>
+                  )}
+
                 {cancellable && !cancellationState && (
                   <div className="mt-4 border-t border-white/10 pt-4">
                     <button
@@ -969,12 +996,18 @@ export default function AccountBookingsPanel({
                       className="inline-flex h-10 items-center gap-2 rounded-xl border border-red-400/25 px-4 text-sm text-red-200 transition hover:bg-red-400/10"
                     >
                       <X size={15} />
-                      Отменить бронирование
+                      {booking.booking_group_size > 1
+                        ? "Отменить всю группу"
+                        : "Отменить бронирование"}
                     </button>
                     <p className="mt-2 text-xs leading-5 text-white/40">
                       {booking.funding_method === "pass"
-                        ? "При отмене не менее чем за 24 часа час будет восстановлен на абонементе."
-                        : "При отмене не менее чем за 24 часа до начала возвращается полная стоимость."}
+                        ? booking.booking_group_size > 1
+                          ? `При отмене не менее чем за 24 часа все ${booking.booking_group_size} часов будут восстановлены на абонементе.`
+                          : "При отмене не менее чем за 24 часа час будет восстановлен на абонементе."
+                        : booking.booking_group_size > 1
+                          ? `При отмене не менее чем за 24 часа возвращается полная стоимость всех ${booking.booking_group_size} часов.`
+                          : "При отмене не менее чем за 24 часа до начала возвращается полная стоимость."}
                     </p>
                   </div>
                 )}
@@ -988,12 +1021,18 @@ export default function AccountBookingsPanel({
                       />
                       <div>
                         <p className="text-sm font-semibold text-white">
-                          Подтвердить отмену?
+                          {booking.booking_group_size > 1
+                            ? `Подтвердить отмену всей группы из ${booking.booking_group_size} часов?`
+                            : "Подтвердить отмену?"}
                         </p>
                         <p className="mt-1 text-xs leading-5 text-white/60">
                           {booking.funding_method === "pass"
-                            ? "Час будет восстановлен на абонементе. Стоимость дополнительных услуг возвращается отдельно, если до начала брони осталось не менее 24 часов."
-                            : "Будет запрошен полный возврат стоимости бронирования на исходный способ оплаты. Бронь отменится только после подтверждения возврата YooKassa."}
+                            ? booking.booking_group_size > 1
+                              ? `Все ${booking.booking_group_size} часов будут восстановлены на абонементе. Стоимость дополнительных услуг возвращается отдельно.`
+                              : "Час будет восстановлен на абонементе. Стоимость дополнительных услуг возвращается отдельно, если до начала брони осталось не менее 24 часов."
+                            : booking.booking_group_size > 1
+                              ? `Будет запрошен полный возврат за все ${booking.booking_group_size} часов на исходный способ оплаты. Группа отменится целиком после подтверждения всех возвратов YooKassa.`
+                              : "Будет запрошен полный возврат стоимости бронирования на исходный способ оплаты. Бронь отменится только после подтверждения возврата YooKassa."}
                         </p>
                       </div>
                     </div>
@@ -1004,7 +1043,7 @@ export default function AccountBookingsPanel({
                         disabled={Boolean(cancelingId)}
                         className="inline-flex h-10 items-center gap-2 rounded-xl bg-red-500/90 px-4 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-50"
                       >
-                        Подтвердить отмену
+                        Подтвердить отмену{booking.booking_group_size > 1 ? " группы" : ""}
                       </button>
 
                       <button

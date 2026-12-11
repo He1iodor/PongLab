@@ -34,7 +34,7 @@ function getSubjectHash(subject: string): string {
 }
 
 /**
- * Возвращает IP, установленный инфраструктурой Vercel.
+ * Возвращает IP, установленный доверенным reverse proxy хостинга.
  * В локальной разработке используется отдельная общая корзина.
  */
 export function getRateLimitClientIp(

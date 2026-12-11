@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isTrustedOrigin } from "@/lib/security/origin";
+import { getBookingGroupSize } from "@/lib/booking-groups";
 import {
   getSessionTokenFromRequest,
   resolveSessionUserId,
@@ -80,6 +81,21 @@ if (!isTrustedOrigin(origin)) {
   try {
     const userId = await resolveSessionUserId(sessionToken);
     if (!userId) return errorResponse("Сессия истекла. Войдите повторно.", 401);
+
+    const bookingGroupSize = await getBookingGroupSize(
+      {
+        url: process.env.SUPABASE_URL ?? "",
+        key: process.env.SUPABASE_SECRET_KEY ?? "",
+      },
+      bookingId,
+      userId,
+    );
+    if (bookingGroupSize > 1) {
+      return errorResponse(
+        "Перенос многочасовой брони пока недоступен. Обратитесь к администратору клуба.",
+        409,
+      );
+    }
 
     // Dispatch сохраняет прежний денежный сценарий для cash-брони и отдельно
     // обрабатывает pass-funded перенос без доплаты и смены города.

@@ -1,6 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, randomBytes } from "node:crypto";
+import { isTrustedOrigin } from "@/lib/security/origin";
 
 export const runtime = "nodejs";
 
@@ -100,6 +101,10 @@ async function markReservationFailed(
 }
 
 export async function POST(request: NextRequest) {
+  if (!isTrustedOrigin(request.headers.get("origin"))) {
+    return errorResponse("Недопустимый запрос.", 403);
+  }
+
   let reservationId: string | null = null;
   let diagnosticStage = "initialization";
 

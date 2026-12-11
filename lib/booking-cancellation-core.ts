@@ -1,4 +1,9 @@
 import { isTrustedOrigin } from "@/lib/security/origin";
+import {
+  getBookingGroupMembers,
+  getBookingGroupSize,
+} from "@/lib/booking-groups";
+import { prepareAndStartBookingServiceRefund } from "@/lib/booking-service-refunds";
 import { NextRequest, NextResponse } from "next/server";
 import {
   getSessionTokenFromRequest,
@@ -98,6 +103,17 @@ function parseProviderAmount(refund: YooKassaRefund): number | null {
   return rubles;
 }
 
+async function startServiceRefundsForGroup(
+  config: { url: string; key: string },
+  bookingId: string,
+  userId: string,
+) {
+  const members = await getBookingGroupMembers(config, bookingId, userId);
+  for (const member of members) {
+    await prepareAndStartBookingServiceRefund(member.id);
+  }
+}
+
 function validateProviderRefund(refund: YooKassaRefund, row: RefundRow) {
   if (
     typeof refund.id !== "string" ||
@@ -170,6 +186,11 @@ export async function processBookingCancellation(request: NextRequest) {
       return errorResponse("Сессия истекла. Войдите повторно.", 401);
     }
 
+    const config = getConfig();
+    if (!config) {
+      return errorResponse("Сервис временно недоступен.", 503);
+    }
+
     // Сначала проверяем, является ли бронь неоплаченным временным резервом.
     // Эта операция не затрагивает возвраты по оплаченным бронированиям.
     const holdResult = await supabaseRpc<HoldCancellationResult>(
@@ -204,20 +225,40 @@ export async function processBookingCancellation(request: NextRequest) {
       );
     }
 
-    // V2 сохраняет прежнюю денежную ветку и добавляет отдельную ветку pass.
+    const bookingGroupSize = await getBookingGroupSize(
+      config,
+      bookingId,
+      userId,
+    );
+    // The group RPC prepares every member in one transaction. Refunds can
+    // then be processed by the existing provider workflow; the database
+    // finalizer keeps the group active until all member refunds succeed.
     const prepared = await supabaseRpc<Record<string, unknown>>(
-      "prepare_customer_booking_cancellation_v2",
+      "prepare_customer_booking_group_cancellation",
       {
         p_booking_id: bookingId,
         p_user_id: userId,
       },
     );
+    const preparedGroupSize =
+      typeof prepared?.group_size === "number" && Number.isSafeInteger(prepared.group_size)
+        ? prepared.group_size
+        : bookingGroupSize;
 
     if (!prepared || typeof prepared.operation_id !== "string") {
       return errorResponse("Не удалось подготовить возврат.", 409);
     }
 
     if (prepared.state === "completed") {
+      try {
+        if (preparedGroupSize > 1) {
+          await startServiceRefundsForGroup(config, bookingId, userId);
+        }
+      } catch (error) {
+        console.error("[booking-cancel] grouped service refund start failed", {
+          errorName: error instanceof Error ? error.name : "UnknownError",
+        });
+      }
       return NextResponse.json(
         {
           success: true,
@@ -309,6 +350,15 @@ export async function processBookingCancellation(request: NextRequest) {
     }
 
     if (allCompleted) {
+      if (preparedGroupSize > 1) {
+        try {
+          await startServiceRefundsForGroup(config, bookingId, userId);
+        } catch (error) {
+          console.error("[booking-cancel] grouped service refund start failed", {
+            errorName: error instanceof Error ? error.name : "UnknownError",
+          });
+        }
+      }
       return NextResponse.json(
         {
           success: true,

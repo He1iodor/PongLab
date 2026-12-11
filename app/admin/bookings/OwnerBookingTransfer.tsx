@@ -6,11 +6,13 @@ import { useState } from "react";
 type Props = {
   bookingId: string;
   effectiveStatus: string;
+  bookingGroupSize: number;
   onComplete: () => void;
 };
 
 type TransferData = {
   booking_id: string;
+  booking_group_size: number;
   studio_name: string;
   timezone: string;
   current_table_id: string;
@@ -47,6 +49,7 @@ function localDateTime(value: string, timezone: string) {
 export default function OwnerBookingTransfer({
   bookingId,
   effectiveStatus,
+  bookingGroupSize,
   onComplete,
 }: Props) {
   const [opened, setOpened] = useState(false);
@@ -138,7 +141,7 @@ export default function OwnerBookingTransfer({
       : "автоматически подобранный стол";
 
     const confirmed = window.confirm(
-      `Перенести бронирование на ${targetStart.replace("T", " ")}?\n\nКлуб останется прежним. Будет выбран ${tableDescription}.\n\nИсходная стоимость и условия оплаты сохранятся.`,
+      `Перенести ${bookingGroupSize > 1 ? `всю группу из ${bookingGroupSize} часов` : "бронирование"} на ${targetStart.replace("T", " ")}?\n\nКлуб останется прежним. Для всех часов будет выбран ${tableDescription}.\n\nИсходная стоимость и условия оплаты сохранятся.`,
     );
 
     if (!confirmed) return;
@@ -179,7 +182,9 @@ export default function OwnerBookingTransfer({
       }
 
       setMessage(
-        "Бронирование перенесено. Исходная стоимость и условия оплаты сохранены.",
+        bookingGroupSize > 1
+          ? `Вся группа из ${bookingGroupSize} часов перенесена. Исходная стоимость и условия оплаты сохранены.`
+          : "Бронирование перенесено. Исходная стоимость и условия оплаты сохранены.",
       );
       setOpened(false);
       setData(null);
@@ -209,7 +214,9 @@ export default function OwnerBookingTransfer({
           ? "Загружаем данные…"
           : opened
             ? "Закрыть перенос"
-            : "Перенести бронирование"}
+            : bookingGroupSize > 1
+              ? "Перенести всю группу"
+              : "Перенести бронирование"}
       </button>
 
       {message && (
@@ -230,7 +237,9 @@ export default function OwnerBookingTransfer({
       {opened && (
         <div className="mt-4 rounded-xl border border-amber-300/15 bg-amber-300/[0.04] p-4">
           <h3 className="font-semibold">
-            Принудительный перенос бронирования
+            {bookingGroupSize > 1
+              ? "Принудительный перенос группы бронирований"
+              : "Принудительный перенос бронирования"}
           </h3>
 
           {loading ? (
@@ -240,8 +249,9 @@ export default function OwnerBookingTransfer({
           ) : data ? (
             <>
               <p className="mt-2 text-sm text-white/60">
-                Клуб: {data.studio_name}. Перенос между клубами
-                невозможен. Время указывается по часовому поясу клуба.
+                Клуб: {data.studio_name}. {bookingGroupSize > 1
+                  ? `Будут перенесены все ${bookingGroupSize} последовательных часа.`
+                  : "Перенос между клубами невозможен."} Время указывается по часовому поясу клуба.
               </p>
 
               <label className="mt-4 block text-sm">

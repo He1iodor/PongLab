@@ -40,6 +40,28 @@ $transfer_old$;
     END IF;
 $transfer_new$;
 
+    v_transfer_intermediate text := $transfer_intermediate$
+    -- Resolve the source club before checking permission.
+    SELECT st.studio_id
+    INTO v_source_studio_id
+    FROM public.bookings b
+    JOIN public.studio_tables st ON st.id = b.table_id
+    WHERE b.id = p_booking_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION
+            'Source booking, studio or timezone was not found';
+    END IF;
+
+    IF NOT public.has_studio_permission(
+        p_owner_user_id,
+        v_source_studio_id,
+        'bookings.transfer'
+    ) THEN
+        RAISE EXCEPTION 'Owner access required';
+    END IF;
+$transfer_intermediate$;
+
     v_table_old text := $table_old$
     -- Defense in depth: the caller must be an actual owner.
     IF NOT EXISTS (
@@ -74,6 +96,27 @@ $table_old$;
         RAISE EXCEPTION 'Owner access required';
     END IF;
 $table_new$;
+
+    v_table_intermediate text := $table_intermediate$
+    -- Resolve the source studio before checking permission.
+    SELECT st.studio_id
+    INTO v_studio_id
+    FROM public.bookings b
+    JOIN public.studio_tables st ON st.id = b.table_id
+    WHERE b.id = p_booking_id;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Booking or source studio was not found';
+    END IF;
+
+    IF NOT public.has_studio_permission(
+        p_owner_user_id,
+        v_studio_id,
+        'bookings.change_table'
+    ) THEN
+        RAISE EXCEPTION 'Owner access required';
+    END IF;
+$table_intermediate$;
 
 BEGIN
     ------------------------------------------------------------------
@@ -132,6 +175,19 @@ BEGIN
     );
 
     IF v_new_definition = v_definition THEN
+        v_new_definition := replace(
+            v_definition,
+            v_transfer_intermediate,
+            v_transfer_new
+        );
+    END IF;
+
+    IF v_new_definition = v_definition
+       AND (
+           position('public.has_studio_permission(' IN v_definition) = 0
+           OR position('u.role = ''owner''' IN v_definition) > 0
+       )
+    THEN
         RAISE EXCEPTION
             'Could not patch owner_transfer_booking: legacy block not found';
     END IF;
@@ -174,6 +230,19 @@ BEGIN
     );
 
     IF v_new_definition = v_definition THEN
+        v_new_definition := replace(
+            v_definition,
+            v_table_intermediate,
+            v_table_new
+        );
+    END IF;
+
+    IF v_new_definition = v_definition
+       AND (
+           position('public.has_studio_permission(' IN v_definition) = 0
+           OR position('u.role = ''owner''' IN v_definition) > 0
+       )
+    THEN
         RAISE EXCEPTION
             'Could not patch owner_change_booking_table: legacy block not found';
     END IF;
