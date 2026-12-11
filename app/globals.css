@@ -29,8 +29,11 @@ html {
 body {
   background: var(--background);
   color: var(--text);
+
   overflow-x: hidden;
+
   font-family: Montserrat, system-ui, sans-serif;
+
   cursor: url("/cursor.png") 6 6, auto;
 }
 
@@ -48,7 +51,7 @@ label {
 }
 
 /* =========================
-   SCROLLBAR HIDE
+   SCROLLBAR HIDE (OPTIONAL UTILITY)
 ========================= */
 
 .hide-scrollbar {
@@ -75,14 +78,13 @@ body,
 }
 
 /* =========================
-   ORBIT ENERGY RING
+   ORBIT ENERGY RING (PRO)
 ========================= */
 
 @keyframes orbitSpin {
   from {
     transform: rotate(0deg);
   }
-
   to {
     transform: rotate(360deg);
   }
@@ -92,8 +94,7 @@ body,
   animation: orbitSpin 6s linear infinite;
 }
 
-/* MAIN ENERGY CORE */
-
+/* MAIN ENERGY CORE (moving light segment) */
 .orbit-core {
   background: conic-gradient(
     from 0deg,
@@ -110,8 +111,7 @@ body,
   mask: radial-gradient(circle, transparent 58%, black 60%);
 }
 
-/* TRAIL LAYER */
-
+/* TRAIL LAYER (soft glow tail) */
 .orbit-trail {
   background: conic-gradient(
     from 0deg,
@@ -127,11 +127,7 @@ body,
   filter: blur(10px);
   opacity: 0.6;
 }
-
-/* =========================
-   DATE INPUT
-========================= */
-
+/* Единый белый индикатор календаря во всех полях даты */
 input[type="date"] {
   color-scheme: dark;
 }
@@ -141,19 +137,11 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   opacity: 1;
   cursor: pointer;
 }
-
-/* =========================
-   EXTRA GLOW
-========================= */
-
+/* extra glow */
 .orbit-glow {
   filter: drop-shadow(0 0 12px rgba(143, 91, 255, 0.6));
 }
-
-/* =========================
-   NO SCROLLBAR
-========================= */
-
+/* No Scroll bar*/
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -161,163 +149,4 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
-}
-
-/* ==================================================
-   PONGLAB — MOVING LETTERS EFFECT 11
-================================================== */
-
-.moving-letters-heading {
-  display: block;
-}
-
-.moving-letters-row {
-  position: relative;
-  display: block;
-  width: max-content;
-  max-width: 100%;
-  white-space: nowrap;
-  isolation: isolate;
-}
-
-.moving-letters-line {
-  position: absolute;
-  z-index: 3;
-  top: 0;
-  left: 0;
-  width: 3px;
-  height: 100%;
-  border-radius: 2px;
-  background: #ffffff;
-  opacity: 0;
-  pointer-events: none;
-  box-shadow:
-    0 0 8px rgba(255, 255, 255, 0.9),
-    0 0 18px rgba(143, 91, 255, 0.8);
-  animation: movingLettersLine 0.65s ease-in-out both;
-}
-
-.moving-letters-letter {
-  display: inline-block;
-  opacity: 0;
-  transform: translateY(0.35em);
-  animation: movingLettersLetter 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: transform, opacity;
-}
-
-@keyframes movingLettersLine {
-  0% {
-    opacity: 0;
-    transform: translateX(0);
-  }
-
-  12% {
-    opacity: 1;
-  }
-
-  85% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0;
-    transform: translateX(calc(100% - 3px));
-  }
-}
-
-@keyframes movingLettersLetter {
-  from {
-    opacity: 0;
-    transform: translateY(0.35em);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* ==================================================
-   PONGLAB — JACK IN THE BOX
-================================================== */
-
-.stats-jack {
-  opacity: 0;
-  transform-origin: center bottom;
-  animation: jackInTheBox 0.8s both;
-  will-change: transform, opacity;
-}
-
-@keyframes jackInTheBox {
-  from {
-    opacity: 0;
-    transform: scale(0.1) rotate(30deg);
-    transform-origin: center bottom;
-  }
-
-  50% {
-    transform: rotate(-10deg);
-  }
-
-  70% {
-    transform: rotate(3deg);
-  }
-
-  to {
-    opacity: 1;
-    transform: scale(1) rotate(0);
-  }
-}
-
-/* ==================================================
-   PONGLAB — ANIMISTA SLIDE ROTATE HOR TOP
-   Появление шапки сверху с поворотом
-================================================== */
-
-@keyframes slideRotateHorTopEntrance {
-  0% {
-    opacity: 0;
-    transform: translateY(-150px) rotateX(90deg);
-  }
-
-  100% {
-    opacity: 1;
-    transform: translateY(0) rotateX(0deg);
-  }
-}
-
-.navbar-entrance {
-  opacity: 0;
-  transform-origin: center top;
-  backface-visibility: hidden;
-  animation: slideRotateHorTopEntrance 1s cubic-bezier(0.25, 0.46, 0.45, 0.94) 0.1s both;
-}
-
-/* ==================================================
-   ACCESSIBILITY — REDUCED MOTION
-================================================== */
-
-@media (prefers-reduced-motion: reduce) {
-  .moving-letters-line,
-  .moving-letters-letter,
-  .navbar-entrance,
-  .orbit-spin,
-  .stats-jack {
-    animation: none !important;
-  }
-
-  .moving-letters-letter,
-  .stats-jack {
-    opacity: 1;
-    transform: none;
-  }
-
-  .navbar-entrance {
-    opacity: 1;
-    transform: none;
-  }
-
-  html {
-    scroll-behavior: auto;
-  }
 }
