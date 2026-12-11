@@ -20,8 +20,11 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 6rem;
-  scrollbar-color: rgba(215, 194, 104, 0.44) #0d0e0b;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
 }
 
 body {
