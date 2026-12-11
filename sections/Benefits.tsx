@@ -1,7 +1,7 @@
 "use client";
 
-import { Calendar, BarChart3, Target } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
+import { BarChart3, Calendar, Target } from "lucide-react";
 
 const groups = [
   {
@@ -28,67 +28,59 @@ export default function Benefits() {
   const prefersReducedMotion = useReducedMotion() ?? false;
 
   return (
-    <section id="features" className="relative overflow-hidden px-5 py-20 sm:px-8 sm:py-28 xl:px-12">
-      <div className="benefits-backdrop absolute inset-0" aria-hidden="true" />
-      <div className="relative z-10 mx-auto max-w-[1280px]">
+    <section id="features" className="studio-section studio-benefits">
+      <div className="studio-container">
         <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 1, y: 22 }}
+          className="studio-benefits__heading"
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 22 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.3 }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.62, ease: "easeOut" }}
-          className="mb-10 flex flex-col gap-5 sm:mb-14 sm:flex-row sm:items-end sm:justify-between"
+          transition={{ duration: prefersReducedMotion ? 0 : 0.65, ease: [0.22, 1, 0.36, 1] }}
         >
-          <div className="max-w-[740px]">
-            <div className="section-eyebrow">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#a98aff]" />
+          <div className="studio-section-heading__main">
+            <div className="studio-eyebrow">
+              <span className="studio-eyebrow__index">03</span>
               Возможности PongLab
             </div>
-            <h2 className="mt-6 text-balance text-3xl font-bold tracking-[-0.055em] text-white sm:text-5xl lg:text-6xl">
-              Всё для тренировки — в одном ритме
-            </h2>
+            <h2>Всё для тренировки — в одном ритме</h2>
           </div>
-          <p className="max-w-[320px] text-sm leading-7 text-white/48 sm:pb-1">
-            Подберите тариф под свои цели и уровень подготовки.
-          </p>
+          <p>Подберите тариф под свои цели и уровень подготовки.</p>
         </motion.div>
 
-        <div className="grid gap-4 lg:grid-cols-3 lg:gap-5">
+        <div className="studio-benefits__grid">
           {groups.map((group, index) => {
             const Icon = group.icon;
 
             return (
               <motion.article
                 key={group.number}
-                initial={prefersReducedMotion ? false : { opacity: 1, y: 30 }}
+                className="studio-benefit-card"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 26 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
+                viewport={{ once: true, amount: 0.22 }}
                 transition={{
                   duration: prefersReducedMotion ? 0 : 0.62,
                   delay: prefersReducedMotion ? 0 : index * 0.1,
-                  ease: "easeOut",
+                  ease: [0.22, 1, 0.36, 1],
                 }}
-                whileHover={prefersReducedMotion ? undefined : { y: -6 }}
-                className="feature-group-card group relative min-h-[310px] overflow-hidden rounded-[26px] border border-white/[0.09] bg-[#0f1019]/80 p-6 backdrop-blur-xl sm:p-8"
+                whileHover={prefersReducedMotion ? undefined : { y: -6, transition: { duration: 0.24 } }}
               >
-                <div className="feature-group-glow absolute -right-20 -top-20 h-64 w-64 rounded-full opacity-0 blur-[85px] transition-opacity duration-500 group-hover:opacity-100" aria-hidden="true" />
-                <div className="relative z-10 flex items-center justify-between">
-                  <span className="text-[11px] font-bold tracking-[0.2em] text-white/38">{group.number}</span>
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.045] text-[#c2afff] transition-colors duration-300 group-hover:border-[#9b7aff]/35 group-hover:bg-[#8b5cf6]/15">
+                <div className="studio-benefit-card__top">
+                  <span className="studio-benefit-card__number">{group.number}</span>
+                  <span className="studio-benefit-card__icon" aria-hidden="true">
                     <Icon size={20} strokeWidth={1.6} />
                   </span>
                 </div>
-                <h3 className="relative z-10 mt-8 text-xl font-semibold tracking-[-0.035em] text-white sm:text-2xl">{group.title}</h3>
-                <ul className="relative z-10 mt-6 space-y-3">
+                <h3>{group.title}</h3>
+                <ul>
                   {group.features.map((feature) => (
-                    <li key={feature} className="flex items-start gap-3 text-sm leading-6 text-white/62">
-                      <span className="feature-bullet mt-[0.55rem] h-1.5 w-1.5 shrink-0 rounded-full bg-[#9e80ff]" aria-hidden="true" />
+                    <li key={feature}>
+                      <span className="studio-benefit-card__bullet" aria-hidden="true" />
                       <span>{feature}</span>
                     </li>
                   ))}
                 </ul>
-                <div className="feature-group-watermark absolute -bottom-12 -right-3 select-none text-[10rem] font-black leading-none tracking-[-0.11em] text-white/[0.025]" aria-hidden="true">
-                  {group.number}
-                </div>
+                <span className="studio-benefit-card__index" aria-hidden="true">{group.number}</span>
               </motion.article>
             );
           })}

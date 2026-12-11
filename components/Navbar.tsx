@@ -1,4 +1,3 @@
-
 "use client";
 
 import Link from "next/link";
@@ -7,8 +6,8 @@ import PersonalAccountModal from "@/components/PersonalAccountModal";
 import HowItWorksModal from "@/components/HowItWorksModal";
 import WhyPongLabModal from "@/components/WhyPongLabModal";
 import TariffsModal from "@/components/tariffs/TariffsModal";
-import { useEffect, useState } from "react";
-import { Menu, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Menu, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
 const navItems = [
@@ -27,339 +26,210 @@ export default function Navbar() {
   const [tariffsOpen, setTariffsOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const prefersReducedMotion = useReducedMotion() ?? false;
+  const menuPanelRef = useRef<HTMLDivElement | null>(null);
+  const closeMenuRef = useRef<HTMLButtonElement | null>(null);
+  const focusBeforeMenuRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    const handler = () => {
-      setScrolled(window.scrollY > 40);
-    };
+    const handler = () => setScrolled(window.scrollY > 24);
 
-    window.addEventListener("scroll", handler);
+    handler();
+    window.addEventListener("scroll", handler, { passive: true });
     return () => window.removeEventListener("scroll", handler);
   }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    focusBeforeMenuRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    closeMenuRef.current?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+        return;
+      }
+
+      if (event.key !== "Tab") return;
+      const focusable = menuPanelRef.current?.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable?.length) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousBodyOverflow;
+      focusBeforeMenuRef.current?.focus();
+    };
+  }, [mobileOpen]);
 
   const openAccount = () => {
     setMobileOpen(false);
     setAccountOpen(true);
   };
 
-  const openTariffs = () => {
+
+  const openNavItem = (href: string) => {
     setMobileOpen(false);
-    setTariffsOpen(true);
+    if (href === "/how-it-works") setHowItWorksOpen(true);
+    if (href === "/why-effective") setWhyOpen(true);
+    if (href === "/pricing") setTariffsOpen(true);
+  };
+
+  const renderNavItem = (item: (typeof navItems)[number], mobile = false) => {
+    const className = mobile ? "studio-mobile-menu__link" : "studio-nav__link";
+
+    if (["/how-it-works", "/why-effective", "/pricing"].includes(item.href)) {
+      return (
+        <button
+          key={item.href}
+          type="button"
+          onClick={() => openNavItem(item.href)}
+          className={className}
+          aria-haspopup="dialog"
+        >
+          <span>{item.title}</span>
+          <ArrowUpRight size={14} strokeWidth={1.6} aria-hidden="true" />
+        </button>
+      );
+    }
+
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={() => setMobileOpen(false)}
+        className={className}
+      >
+        <span>{item.title}</span>
+        {mobile ? <ArrowUpRight size={14} strokeWidth={1.6} aria-hidden="true" /> : null}
+      </Link>
+    );
   };
 
   return (
     <>
       <motion.header
-        initial={prefersReducedMotion ? false : { opacity: 1, y: -22, rotateX: -10 }}
-        animate={{ opacity: 1, y: 0, rotateX: 0 }}
-        transition={{ duration: prefersReducedMotion ? 0 : 0.78, delay: prefersReducedMotion ? 0 : 0.08, ease: "easeOut" }}
-        style={{ transformPerspective: 1000, transformOrigin: "top center" }}
-        className="fixed top-0 left-0 z-50 flex w-full justify-center"
+        initial={prefersReducedMotion ? false : { opacity: 1, y: -14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: prefersReducedMotion ? 0 : 0.6, ease: [0.22, 1, 0.36, 1] }}
+        className="studio-nav"
       >
-        <div
-          className={`
-            flex w-[94%] max-w-[1450px]
-            items-center justify-between
-            rounded-[30px] border
-            transition-all duration-500
-            ${
-              scrolled
-                ? `
-                  px-4 py-3 sm:px-6
-                  border-white/10
-                  bg-[rgba(10,12,24,.82)]
-                  backdrop-blur-2xl
-                  shadow-[0_10px_60px_rgba(107,48,206,.25)]
-                `
-                : `
-                  px-4 py-4 sm:px-8
-                  border-white/5
-                  bg-[rgba(10,12,24,.45)]
-                  backdrop-blur-xl
-                  shadow-[0_10px_40px_rgba(0,0,0,.35)]
-                `
-            }
-          `}
-        >
-          {/* Логотип */}
-          <Link
-            href="/"
-            aria-label="PongLab — главная"
-            onClick={() => setMobileOpen(false)}
-            className="shrink-0"
-          >
+        <div className={`studio-nav__inner${scrolled ? " is-scrolled" : ""}`}>
+          <Link href="/" aria-label="PongLab — главная" className="studio-nav__brand">
             <Image
               src="/logotext.png"
               alt="PongLab"
               width={200}
               height={60}
               priority
-              className="h-auto w-[130px] sm:w-[160px] lg:w-[200px]"
+              className="studio-nav__logo"
             />
           </Link>
 
-          {/* Навигация на компьютере */}
-          <nav className="hidden items-center gap-10 lg:flex">
-            {navItems.map((item) => {
-              if (item.href === "/how-it-works") {
-                return (
-                  <button
-                    key={item.href}
-                    type="button"
-                    onClick={() => setHowItWorksOpen(true)}
-                    className="
-                      relative text-sm text-white/70
-                      transition-all duration-300 hover:text-white
-                      group
-                    "
-                  >
-                    {item.title}
-                    <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#8F5BFF] transition-all duration-300 group-hover:w-full" />
-                  </button>
-                );
-              }
-
-              if (item.href === "/why-effective") {
-                return (
-                  <button
-                    key={item.href}
-                    type="button"
-                    onClick={() => setWhyOpen(true)}
-                    className="
-                      relative text-sm text-white/70
-                      transition-all duration-300 hover:text-white
-                      group
-                    "
-                  >
-                    {item.title}
-                    <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#8F5BFF] transition-all duration-300 group-hover:w-full" />
-                  </button>
-                );
-              }
-
-              if (item.href === "/pricing") {
-                return (
-                  <button
-                    key={item.href}
-                    type="button"
-                    onClick={openTariffs}
-                    className="
-                      relative text-sm text-white/70
-                      transition-all duration-300 hover:text-white
-                      group
-                    "
-                  >
-                    {item.title}
-                    <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#8F5BFF] transition-all duration-300 group-hover:w-full" />
-                  </button>
-                );
-              }
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="
-                    relative text-sm text-white/70
-                    transition-all duration-300 hover:text-white
-                    group
-                  "
-                >
-                  {item.title}
-                  <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#8F5BFF] transition-all duration-300 group-hover:w-full" />
-                </Link>
-              );
-            })}
+          <nav className="studio-nav__links" aria-label="Основная навигация">
+            {navItems.map((item) => renderNavItem(item))}
           </nav>
 
-          {/* Правая часть шапки */}
-          <div className="flex shrink-0 items-center gap-2 sm:gap-4">
-            <div className="hidden items-center gap-2 xl:flex">
-              <div className="h-2.5 w-2.5 animate-pulse rounded-full bg-green-400" />
-              <span className="text-xs text-white/60">
-                Система онлайн
-              </span>
+          <div className="studio-nav__actions">
+            <div className="studio-nav__status">
+              <span aria-hidden="true" />
+              Система онлайн
             </div>
-
-            {/* Кнопка личного кабинета на компьютере */}
-            <button
-              type="button"
-              onClick={openAccount}
-              className="
-                hidden md:flex
-                relative items-center justify-center
-                overflow-hidden rounded-[18px]
-                bg-gradient-to-r from-[#6B30CE] to-[#8F5BFF]
-                px-4 py-3 font-semibold
-                transition-all duration-300
-                hover:scale-105
-                hover:shadow-[0_0_40px_rgba(107,48,206,.55)]
-                lg:px-6
-              "
-            >
-              <span className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-all duration-700 hover:translate-x-full" />
-              <span className="relative z-10">Личный кабинет</span>
+            <button type="button" onClick={openAccount} className="studio-nav__account">
+              Личный кабинет
+              <ArrowUpRight size={15} strokeWidth={1.6} aria-hidden="true" />
             </button>
-
-            {/* Кнопка меню на планшете и телефоне */}
             <button
               type="button"
+              className="studio-nav__toggle"
+              onClick={() => setMobileOpen(true)}
               aria-label="Открыть меню"
               aria-expanded={mobileOpen}
-              onClick={() => setMobileOpen(true)}
-              className="
-                flex h-11 w-11 items-center justify-center
-                rounded-xl border border-white/10
-                bg-white/5 lg:hidden
-              "
+              aria-controls={mobileOpen ? "studio-mobile-navigation" : undefined}
             >
-              <Menu size={22} />
+              <Menu size={21} strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
         </div>
       </motion.header>
 
-      {/* Мобильное меню */}
       <AnimatePresence>
-      {mobileOpen && (
-        <motion.div
-          key="mobile-navigation"
-          initial={prefersReducedMotion ? false : { opacity: 0, y: -14 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -14 }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: "easeOut" }}
-          className="fixed inset-0 z-[100] flex flex-col overflow-y-auto bg-[#090B18] text-white"
-        >
-          <div className="flex items-center justify-between p-5 sm:p-6">
-            <Link
-              href="/"
-              onClick={() => setMobileOpen(false)}
-              aria-label="PongLab — главная"
+        {mobileOpen ? (
+          <motion.div
+            key="studio-mobile-navigation"
+            className="studio-mobile-menu"
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
+            onClick={() => setMobileOpen(false)}
+          >
+            <motion.div
+              id="studio-mobile-navigation"
+              ref={menuPanelRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Навигация PongLab"
+              className="studio-mobile-menu__panel"
+              initial={prefersReducedMotion ? false : { opacity: 0, x: 22 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 18 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(event) => event.stopPropagation()}
             >
-              <Image
-                src="/logotext.png"
-                alt="PongLab"
-                width={160}
-                height={48}
-                className="h-auto w-[140px]"
-              />
-            </Link>
-
-            <button
-              type="button"
-              aria-label="Закрыть меню"
-              onClick={() => setMobileOpen(false)}
-              className="
-                flex h-11 w-11 items-center justify-center
-                rounded-xl border border-white/10 bg-white/5
-              "
-            >
-              <X size={22} />
-            </button>
-          </div>
-
-          <nav className="flex flex-col gap-7 px-6 pb-10 pt-5 text-xl sm:px-8">
-            {navItems.map((item) => {
-              if (item.href === "/how-it-works") {
-                return (
-                  <button
-                    key={item.href}
-                    type="button"
-                    onClick={() => {
-                      setMobileOpen(false);
-                      setHowItWorksOpen(true);
-                    }}
-                    className="text-left text-white/75 transition hover:text-white"
-                  >
-                    {item.title}
-                  </button>
-                );
-              }
-
-              if (item.href === "/why-effective") {
-                return (
-                  <button
-                    key={item.href}
-                    type="button"
-                    onClick={() => {
-                      setMobileOpen(false);
-                      setWhyOpen(true);
-                    }}
-                    className="text-left text-white/75 transition hover:text-white"
-                  >
-                    {item.title}
-                  </button>
-                );
-              }
-
-              if (item.href === "/pricing") {
-                return (
-                  <button
-                    key={item.href}
-                    type="button"
-                    onClick={openTariffs}
-                    className="text-left text-white/75 transition hover:text-white"
-                  >
-                    {item.title}
-                  </button>
-                );
-              }
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  className="text-white/75 transition hover:text-white"
-                >
-                  {item.title}
+              <div className="studio-mobile-menu__head">
+                <Link href="/" aria-label="PongLab — главная" onClick={() => setMobileOpen(false)}>
+                  <Image src="/logotext.png" alt="PongLab" width={200} height={60} className="studio-nav__logo" />
                 </Link>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(false)}
+                  className="studio-nav__toggle"
+                  aria-label="Закрыть меню"
+                  ref={closeMenuRef}
+                >
+                  <X size={20} strokeWidth={1.5} aria-hidden="true" />
+                </button>
+              </div>
 
-            {/* Личный кабинет в мобильном меню */}
-            <div className="my-2 h-px w-full bg-white/10" />
-
-            <button
-              type="button"
-              onClick={openAccount}
-              className="
-                w-full rounded-2xl
-                bg-gradient-to-r from-[#6B30CE] to-[#8F5BFF]
-                px-6 py-4 text-left text-lg font-semibold text-white
-                shadow-[0_0_30px_rgba(107,48,206,.2)]
-                transition-all duration-300
-                hover:shadow-[0_0_40px_rgba(107,48,206,.45)]
-                active:scale-[0.98]
-              "
-            >
-              Личный кабинет
-            </button>
-          </nav>
-        </motion.div>
-      )}
+              <div className="studio-mobile-menu__eyebrow">PongLab / Навигация</div>
+              <nav className="studio-mobile-menu__links" aria-label="Мобильная навигация">
+                {navItems.map((item) => renderNavItem(item, true))}
+              </nav>
+              <button type="button" onClick={openAccount} className="studio-mobile-menu__account">
+                Личный кабинет
+                <ArrowUpRight size={17} strokeWidth={1.6} aria-hidden="true" />
+              </button>
+              <div className="studio-mobile-menu__foot">
+                <span className="studio-nav__status"><i aria-hidden="true" />Система онлайн</span>
+                <span>Настольный теннис с роботом-тренажёром</span>
+              </div>
+            </motion.div>
+          </motion.div>
+        ) : null}
       </AnimatePresence>
 
-      {/* Модальные окна */}
-      <HowItWorksModal
-        open={howItWorksOpen}
-        onClose={() => setHowItWorksOpen(false)}
-      />
-
-      <PersonalAccountModal
-        open={accountOpen}
-        onClose={() => setAccountOpen(false)}
-      />
-
-      <WhyPongLabModal
-        open={whyOpen}
-        onClose={() => setWhyOpen(false)}
-      />
-
-      <TariffsModal
-        open={tariffsOpen}
-        onClose={() => setTariffsOpen(false)}
-      />
+      <HowItWorksModal open={howItWorksOpen} onClose={() => setHowItWorksOpen(false)} />
+      <PersonalAccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
+      <WhyPongLabModal open={whyOpen} onClose={() => setWhyOpen(false)} />
+      <TariffsModal open={tariffsOpen} onClose={() => setTariffsOpen(false)} />
     </>
   );
 }

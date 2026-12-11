@@ -28,67 +28,58 @@ export default function HowItWorks() {
   const prefersReducedMotion = useReducedMotion() ?? false;
 
   return (
-    <section id="how-it-works" className="relative overflow-hidden px-5 py-24 sm:px-8 sm:py-32 xl:px-12">
-      <div className="section-glow section-glow--violet absolute left-1/2 top-[35%] h-[34rem] w-[55rem] -translate-x-1/2 rounded-full" aria-hidden="true" />
-      <div className="section-line absolute left-1/2 top-0 h-20 w-px -translate-x-1/2" aria-hidden="true" />
-
-      <div className="relative z-10 mx-auto max-w-[1280px]">
+    <section id="how-it-works" className="studio-section studio-how">
+      <div className="studio-container">
         <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 1, y: 24 }}
+          className="studio-section-heading studio-how__heading"
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 22 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.3 }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.65, ease: "easeOut" }}
-          className="mx-auto max-w-[820px] text-center"
+          transition={{ duration: prefersReducedMotion ? 0 : 0.65, ease: [0.22, 1, 0.36, 1] }}
         >
-          <div className="section-eyebrow">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#a98aff]" />
-            Как это работает
+          <div className="studio-section-heading__main">
+            <div className="studio-eyebrow">
+              <span className="studio-eyebrow__index">01</span>
+              Как это работает
+            </div>
+            <h2>Тренировка нового поколения</h2>
           </div>
-
-          <h2 className="mt-6 text-balance text-3xl font-bold tracking-[-0.055em] text-white sm:text-5xl lg:text-6xl">
-            Тренировка нового поколения
-          </h2>
-          <p className="mx-auto mt-5 max-w-[680px] text-pretty text-sm leading-7 text-white/55 sm:mt-6 sm:text-lg sm:leading-8">
-            Робот, аналитика и искусственный интеллект работают вместе, чтобы ускорить твой прогресс.
-          </p>
+          <p>Робот, аналитика и искусственный интеллект работают вместе, чтобы ускорить твой прогресс.</p>
         </motion.div>
 
-        <div className="relative mt-14 grid gap-4 md:mt-20 md:grid-cols-3 md:gap-5">
-          <div className="how-it-works-connector absolute left-[16%] right-[16%] top-[2.4rem] hidden h-px md:block" aria-hidden="true" />
+        <div className="studio-how__timeline" aria-hidden="true">
+          <span />
+        </div>
 
+        <div className="studio-how__grid">
           {steps.map((step, index) => {
             const Icon = step.icon;
 
             return (
               <motion.article
                 key={step.number}
-                initial={prefersReducedMotion ? false : { opacity: 1, y: 38, rotateX: -5 }}
-                whileInView={{ opacity: 1, y: 0, rotateX: 0 }}
-                viewport={{ once: true, amount: 0.25 }}
+                className="studio-step"
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 28 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.24 }}
                 transition={{
-                  duration: prefersReducedMotion ? 0 : 0.68,
-                  delay: prefersReducedMotion ? 0 : index * 0.12,
-                  ease: "easeOut",
+                  duration: prefersReducedMotion ? 0 : 0.64,
+                  delay: prefersReducedMotion ? 0 : index * 0.1,
+                  ease: [0.22, 1, 0.36, 1],
                 }}
-                whileHover={prefersReducedMotion ? undefined : { y: -7, transition: { duration: 0.25 } }}
-                className="how-step-card group relative min-h-[280px] overflow-hidden rounded-[26px] border border-white/[0.09] bg-[#10111b]/80 p-6 backdrop-blur-xl sm:p-8"
+                whileHover={prefersReducedMotion ? undefined : { y: -7, transition: { duration: 0.24 } }}
               >
-                <div className="how-step-card-shine pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500 group-hover:opacity-100" aria-hidden="true" />
-                <div className="relative z-10 flex items-start justify-between">
-                  <span className="text-[11px] font-bold tracking-[0.2em] text-[#bba6ff]">{step.number}</span>
-                  <span className="how-step-icon flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.045] text-white/75 transition duration-300 group-hover:border-[#9b7aff]/35 group-hover:bg-[#8b5cf6]/15 group-hover:text-white">
-                    <Icon size={19} strokeWidth={1.7} />
+                <div className="studio-step__top">
+                  <span className="studio-step__number">{step.number}</span>
+                  <span className="studio-step__icon" aria-hidden="true">
+                    <Icon size={20} strokeWidth={1.6} />
                   </span>
                 </div>
-
-                <div className="relative z-10 mt-12 sm:mt-16">
-                  <h3 className="text-xl font-semibold tracking-[-0.035em] text-white sm:text-2xl">{step.title}</h3>
-                  <p className="mt-3 max-w-[350px] text-sm leading-7 text-white/52">{step.text}</p>
+                <div className="studio-step__body">
+                  <h3>{step.title}</h3>
+                  <p>{step.text}</p>
                 </div>
-
-                <div className="how-step-card-number absolute -bottom-12 -right-2 select-none text-[10rem] font-black leading-none tracking-[-0.1em] text-white/[0.025]" aria-hidden="true">
-                  {step.number}
-                </div>
+                <span className="studio-step__corner" aria-hidden="true" />
               </motion.article>
             );
           })}
