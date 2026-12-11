@@ -1,21 +1,24 @@
+
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import Counter from "@/components/Counter";
 import FloatingParticles from "@/components/FloatingParticles";
 import HowItWorksModal from "@/components/HowItWorksModal";
 import { useState, useEffect, useRef } from "react";
-import { motion } from "framer-motion";
-import Link from "next/link";
+import { motion, useReducedMotion } from "framer-motion";
 
 export default function Hero() {
   const mouse = useRef({ x: 0, y: 0 });
   const [howItWorksOpen, setHowItWorksOpen] = useState(false);
   const glowRef = useRef<HTMLDivElement | null>(null);
+  const prefersReducedMotion = useReducedMotion();
 
   useEffect(() => {
     let x = 0;
     let y = 0;
+    let animationFrame = 0;
 
     const animate = () => {
       x += (mouse.current.x - x) * 0.12;
@@ -26,11 +29,33 @@ export default function Hero() {
           `translate3d(${x - 150}px, ${y - 150}px, 0)`;
       }
 
-      requestAnimationFrame(animate);
+      animationFrame = requestAnimationFrame(animate);
     };
 
-    animate();
+    animationFrame = requestAnimationFrame(animate);
+
+    return () => cancelAnimationFrame(animationFrame);
   }, []);
+
+  const reveal = (delay: number) => ({
+    initial: prefersReducedMotion
+      ? false
+      : {
+          opacity: 0,
+          y: 22,
+          filter: "blur(5px)",
+        },
+    animate: {
+      opacity: 1,
+      y: 0,
+      filter: "blur(0px)",
+    },
+    transition: {
+      duration: prefersReducedMotion ? 0 : 0.7,
+      delay: prefersReducedMotion ? 0 : delay,
+      ease: "easeOut" as const,
+    },
+  });
 
   return (
     <>
@@ -39,7 +64,15 @@ export default function Hero() {
           mouse.current.x = e.clientX;
           mouse.current.y = e.clientY;
         }}
-        className="relative min-h-[100svh] pt-24 pb-16 overflow-hidden bg-[#090B18] text-white"
+        className="
+          relative flex min-h-[100svh] w-full
+          items-center justify-center
+          overflow-hidden
+          bg-[#090B18] text-white
+          px-0
+          pt-[clamp(5.5rem,11vh,8rem)]
+          pb-[clamp(1.25rem,4vh,3rem)]
+        "
       >
         {/* BACKGROUND PARTICLES */}
         <div className="absolute inset-0 pointer-events-none">
@@ -49,17 +82,39 @@ export default function Hero() {
         {/* MOUSE GLOW */}
         <div
           ref={glowRef}
-          className="absolute z-20 w-[320px] h-[320px] rounded-full bg-[#8F5BFF] opacity-25 blur-[120px] pointer-events-none"
+          className="
+            absolute z-20
+            h-[320px] w-[320px]
+            rounded-full
+            bg-[#8F5BFF]
+            opacity-25 blur-[120px]
+            pointer-events-none
+          "
         />
 
         {/* CONTENT */}
-        <div className="relative z-30 mx-auto max-w-[1400px] px-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 items-start lg:items-center gap-12">
-
+        <div className="relative z-30 mx-auto w-full max-w-[1400px] px-4 sm:px-6">
+          <div
+            className="
+              grid grid-cols-1
+              items-center
+              gap-[clamp(1rem,3vh,2.5rem)]
+              lg:grid-cols-2
+              lg:gap-8
+            "
+          >
             {/* LEFT */}
-            <div className="max-w-[700px]">
-
-              <h1 className="mt-6 text-5xl md:text-8xl font-black leading-[0.95]">
+            <div className="mx-auto w-full max-w-[700px] lg:mx-0">
+              <motion.h1
+                {...reveal(0.1)}
+                className="
+                  mt-2 sm:mt-4 lg:mt-6
+                  text-[clamp(2.25rem,5.8vw,6rem)]
+                  font-black
+                  leading-[0.98]
+                  tracking-[-0.035em]
+                "
+              >
                 Тренируйся
                 <br />
                 умнее.
@@ -67,28 +122,55 @@ export default function Hero() {
                 <span className="text-[#8F5BFF]">
                   Играй сильнее.
                 </span>
-              </h1>
+              </motion.h1>
 
-              <p className="mt-6 max-w-[620px] text-base md:text-lg leading-relaxed text-white/70">
+              <motion.p
+                {...reveal(0.3)}
+                className="
+                  mt-[clamp(0.75rem,2vh,1.5rem)]
+                  max-w-[620px]
+                  text-[clamp(0.875rem,1.3vw,1.125rem)]
+                  leading-relaxed
+                  text-white/70
+                "
+              >
                 Персональные тренировки с роботизированной подачей,
                 аналитикой и тысячами качественных повторений.
-              </p>
+              </motion.p>
 
-              <div className="mt-8 flex flex-wrap gap-4">
-
-              ont-semibold
-    bg-[#6B30CE]
-    hover:scale-105
+              <motion.div
+                {...reveal(0.5)}
+                className="
+                  mt-[clamp(1rem,2.5vh,2rem)]
+                  flex flex-wrap gap-3 sm:gap-4
+                "
+              >
+                <Link
+                  href="/booking"
+                  className="
+                    inline-flex
+                    items-center
+                    justify-center
+                    rounded-2xl
+                    px-6 py-3 sm:px-8 sm:py-4
+                    text-sm sm:text-base
+                    font-semibold
+                    bg-[#6B30CE]
+                    hover:scale-105
+                    transition
+                  "
+                >
+                  Записаться
+                </Link>
 
                 <button
                   onClick={() => setHowItWorksOpen(true)}
                   className="
                     rounded-2xl
-                    border
-                    border-white/10
+                    border border-white/10
                     bg-white/5
-                    px-8
-                    py-4
+                    px-6 py-3 sm:px-8 sm:py-4
+                    text-sm sm:text-base
                     backdrop-blur-xl
                     hover:bg-white/10
                     transition
@@ -96,18 +178,24 @@ export default function Hero() {
                 >
                   Узнать больше
                 </button>
-
-              </div>
+              </motion.div>
 
               {/* STATS */}
-              <div className="mt-6 grid grid-cols-1 sm:grid-cols-3 gap-8">
-
-                <div className="relative p-[1px] rounded-2xl group">
-
+              <div
+                className="
+                  mt-[clamp(1rem,2.5vh,1.5rem)]
+                  grid grid-cols-3
+                  gap-2 sm:gap-4 lg:gap-5
+                "
+              >
+                {/* STAT 1 */}
+                <motion.div
+                  {...reveal(0.65)}
+                  className="relative min-w-0 rounded-2xl p-[1px] group"
+                >
                   <div
                     className="
-                      absolute
-                      inset-0
+                      absolute inset-0
                       rounded-2xl
                       bg-gradient-to-r
                       from-[#8F5BFF]/0
@@ -116,39 +204,38 @@ export default function Hero() {
                       opacity-0
                       group-hover:opacity-100
                       blur-md
-                      transition
-                      duration-500
+                      transition duration-500
                     "
                   />
 
                   <div
                     className="
-                      relative
+                      relative h-full
                       rounded-2xl
-                      border
-                      border-white/10
+                      border border-white/10
                       bg-white/5
-                      p-4
+                      p-2 sm:p-4
                       text-center
                     "
                   >
-                    <div className="text-2xl md:text-3xl font-black">
+                    <div className="text-xl sm:text-2xl md:text-3xl font-black">
                       <Counter end={1000} />+
                     </div>
 
-                    <div className="text-white/60 mt-2 text-sm">
+                    <div className="mt-1 sm:mt-2 text-[10px] sm:text-sm text-white/60">
                       тренировок
                     </div>
                   </div>
+                </motion.div>
 
-                </div>
-
-                <div className="relative p-[1px] rounded-2xl group">
-
+                {/* STAT 2 */}
+                <motion.div
+                  {...reveal(0.8)}
+                  className="relative min-w-0 rounded-2xl p-[1px] group"
+                >
                   <div
                     className="
-                      absolute
-                      inset-0
+                      absolute inset-0
                       rounded-2xl
                       bg-gradient-to-r
                       from-[#8F5BFF]/0
@@ -157,39 +244,38 @@ export default function Hero() {
                       opacity-0
                       group-hover:opacity-100
                       blur-md
-                      transition
-                      duration-500
+                      transition duration-500
                     "
                   />
 
                   <div
                     className="
-                      relative
+                      relative h-full
                       rounded-2xl
-                      border
-                      border-white/10
+                      border border-white/10
                       bg-white/5
-                      p-4
+                      p-2 sm:p-4
                       text-center
                     "
                   >
-                    <div className="text-2xl md:text-3xl font-black">
+                    <div className="text-xl sm:text-2xl md:text-3xl font-black">
                       <Counter end={1500} />+
                     </div>
 
-                    <div className="text-white/60 mt-2 text-sm">
+                    <div className="mt-1 sm:mt-2 text-[10px] sm:text-sm text-white/60">
                       ударов
                     </div>
                   </div>
+                </motion.div>
 
-                </div>
-
-                <div className="relative p-[1px] rounded-2xl group">
-
+                {/* STAT 3 */}
+                <motion.div
+                  {...reveal(0.95)}
+                  className="relative min-w-0 rounded-2xl p-[1px] group"
+                >
                   <div
                     className="
-                      absolute
-                      inset-0
+                      absolute inset-0
                       rounded-2xl
                       bg-gradient-to-r
                       from-[#8F5BFF]/0
@@ -198,52 +284,69 @@ export default function Hero() {
                       opacity-0
                       group-hover:opacity-100
                       blur-md
-                      transition
-                      duration-500
+                      transition duration-500
                     "
                   />
 
                   <div
                     className="
-                      relative
+                      relative h-full
                       rounded-2xl
-                      border
-                      border-white/10
+                      border border-white/10
                       bg-white/5
-                      p-4
+                      p-2 sm:p-4
                       text-center
                     "
                   >
-                    <div className="text-2xl md:text-3xl font-black">
+                    <div className="text-xl sm:text-2xl md:text-3xl font-black">
                       24/7
                     </div>
 
-                    <div className="text-white/60 mt-2 text-sm">
+                    <div className="mt-1 sm:mt-2 text-[10px] sm:text-sm text-white/60">
                       доступ
                     </div>
                   </div>
-
-                </div>
-
+                </motion.div>
               </div>
             </div>
 
-            {/* RIGHT */}
-            <div className="hidden lg:flex justify-end items-center">
-
-              <div className="relative w-full max-w-[650px] lg:ml-28 lg:mt-6 flex items-center justify-center">
-
+            {/* RIGHT — ROBOT */}
+            <motion.div
+              {...reveal(0.4)}
+              className="
+                flex w-full
+                items-center justify-center
+                lg:justify-end
+              "
+            >
+              <div
+                className="
+                  relative
+                  flex w-full
+                  items-center justify-center
+                  lg:ml-8
+                  lg:mt-4
+                "
+              >
                 {/* ORBIT */}
-                <div className="absolute w-[560px] h-[560px] orbit-spin">
-                  <div className="absolute inset-0 rounded-full orbit-core" />
+                <div
+                  className="
+                    orbit-spin
+                    absolute
+                    h-[clamp(190px,42vw,560px)]
+                    w-[clamp(190px,42vw,560px)]
+                    rounded-full
+                  "
+                >
+                  <div className="orbit-core absolute inset-0 rounded-full" />
                 </div>
 
                 {/* ROBOT GLOW */}
                 <div
                   className="
                     absolute
-                    w-[500px]
-                    h-[500px]
+                    h-[clamp(180px,38vw,500px)]
+                    w-[clamp(180px,38vw,500px)]
                     rounded-full
                     bg-[radial-gradient(circle,rgba(143,91,255,0.15),transparent_65%)]
                     blur-2xl
@@ -252,12 +355,16 @@ export default function Hero() {
 
                 {/* ANIMATED ROBOT */}
                 <motion.div
-                  initial={{
-                    opacity: 0,
-                    y: 100,
-                    scale: 0.9,
-                    filter: "blur(12px)",
-                  }}
+                  initial={
+                    prefersReducedMotion
+                      ? false
+                      : {
+                          opacity: 0,
+                          y: 50,
+                          scale: 0.92,
+                          filter: "blur(12px)",
+                        }
+                  }
                   animate={{
                     opacity: 1,
                     y: 0,
@@ -265,11 +372,14 @@ export default function Hero() {
                     filter: "blur(0px)",
                   }}
                   transition={{
-                    duration: 1.1,
-                    delay: 0.2,
+                    duration: prefersReducedMotion ? 0 : 1.1,
+                    delay: prefersReducedMotion ? 0 : 0.5,
                     ease: "easeOut",
                   }}
-                  className="relative z-10"
+                  className="
+                    relative z-10
+                    flex items-center justify-center
+                  "
                 >
                   <Image
                     src="/bot.png"
@@ -279,14 +389,18 @@ export default function Hero() {
                     priority
                     className="
                       relative
+                      h-auto
+                      w-auto
+                      max-w-full
+                      max-h-[24svh]
+                      sm:max-h-[30svh]
+                      lg:max-h-[min(70svh,600px)]
                       drop-shadow-[0_0_120px_rgba(107,48,206,.6)]
                     "
                   />
                 </motion.div>
-
               </div>
-            </div>
-
+            </motion.div>
           </div>
         </div>
       </section>
