@@ -67,14 +67,14 @@ export default function Navbar() {
                 ? `
                   px-4 py-3 sm:px-6
                   border-white/10
-                  bg-[rgba(10,12,24,.82)]
+                  bg-[rgba(21,21,15,.88)]
                   backdrop-blur-2xl
-                  shadow-[0_10px_60px_rgba(107,48,206,.25)]
+                  shadow-[0_10px_60px_rgba(215,194,104,.13)]
                 `
                 : `
                   px-4 py-4 sm:px-8
                   border-white/5
-                  bg-[rgba(10,12,24,.45)]
+                  bg-[rgba(14,14,10,.72)]
                   backdrop-blur-xl
                   shadow-[0_10px_40px_rgba(0,0,0,.35)]
                 `
@@ -114,7 +114,7 @@ export default function Navbar() {
                     "
                   >
                     {item.title}
-                    <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#8F5BFF] transition-all duration-300 group-hover:w-full" />
+                    <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#D7C268] transition-all duration-300 group-hover:w-full" />
                   </button>
                 );
               }
@@ -132,7 +132,7 @@ export default function Navbar() {
                     "
                   >
                     {item.title}
-                    <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#8F5BFF] transition-all duration-300 group-hover:w-full" />
+                    <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#D7C268] transition-all duration-300 group-hover:w-full" />
                   </button>
                 );
               }
@@ -150,7 +150,7 @@ export default function Navbar() {
                     "
                   >
                     {item.title}
-                    <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#8F5BFF] transition-all duration-300 group-hover:w-full" />
+                    <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#D7C268] transition-all duration-300 group-hover:w-full" />
                   </button>
                 );
               }
@@ -166,7 +166,7 @@ export default function Navbar() {
                   "
                 >
                   {item.title}
-                  <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#8F5BFF] transition-all duration-300 group-hover:w-full" />
+                  <span className="absolute -bottom-2 left-0 h-[2px] w-0 bg-[#D7C268] transition-all duration-300 group-hover:w-full" />
                 </Link>
               );
             })}
@@ -189,11 +189,10 @@ export default function Navbar() {
                 hidden md:flex
                 relative items-center justify-center
                 overflow-hidden rounded-[18px]
-                bg-gradient-to-r from-[#6B30CE] to-[#8F5BFF]
-                px-4 py-3 font-semibold
+                button-gold
+                px-4 py-3 font-semibold text-[#17150e]
                 transition-all duration-300
                 hover:scale-105
-                hover:shadow-[0_0_40px_rgba(107,48,206,.55)]
                 lg:px-6
               "
             >
@@ -228,7 +227,7 @@ export default function Navbar() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -14 }}
           transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: "easeOut" }}
-          className="fixed inset-0 z-[100] flex flex-col overflow-y-auto bg-[#090B18] text-white"
+          className="fixed inset-0 z-[100] flex flex-col overflow-y-auto bg-[#0b0b08] text-white"
         >
           <div className="flex items-center justify-between p-5 sm:p-6">
             <Link
@@ -325,11 +324,9 @@ export default function Navbar() {
               onClick={openAccount}
               className="
                 w-full rounded-2xl
-                bg-gradient-to-r from-[#6B30CE] to-[#8F5BFF]
-                px-6 py-4 text-left text-lg font-semibold text-white
-                shadow-[0_0_30px_rgba(107,48,206,.2)]
+                button-gold
+                px-6 py-4 text-left text-lg font-semibold text-[#17150e]
                 transition-all duration-300
-                hover:shadow-[0_0_40px_rgba(107,48,206,.45)]
                 active:scale-[0.98]
               "
             >
