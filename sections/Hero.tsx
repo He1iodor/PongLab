@@ -95,12 +95,12 @@ export default function Hero() {
               initial={prefersReducedMotion ? false : { opacity: 1, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.6, delay: prefersReducedMotion ? 0 : 0.88 }}
-              className="mt-5 max-w-[590px] text-sm leading-7 text-white/65 sm:mt-7 sm:text-base sm:leading-8 lg:text-lg"
+              className="mt-3 max-w-[590px] text-sm leading-6 text-white/65 sm:mt-4 sm:text-sm sm:leading-6 lg:text-base lg:leading-7"
             >
               Персональные тренировки с роботизированной подачей, аналитикой и тысячами качественных повторений.
             </motion.p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3 sm:mt-9 sm:gap-4">
+            <div className="mt-5 flex flex-wrap items-center gap-3 sm:mt-6 sm:gap-4">
               <motion.div
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
