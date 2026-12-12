@@ -72,7 +72,7 @@ export default function Hero() {
         </div>
 
         <div className="relative z-10 mx-auto grid w-full max-w-[1440px] grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-[minmax(0,0.96fr)_minmax(25rem,1.04fr)] lg:gap-6 xl:px-12">
-          <div className="relative z-20 mx-auto w-full max-w-[720px] lg:mx-0">
+          <div className="relative z-20 mx-auto w-full max-w-[720px] -translate-y-4 lg:mx-0 lg:-translate-y-8">
 
 
             <h1 className="hero-heading max-w-full text-[clamp(1.8rem,5.2vw,5.6rem)] font-black leading-[0.98] tracking-[-0.055em]">
