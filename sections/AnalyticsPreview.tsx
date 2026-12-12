@@ -47,7 +47,6 @@ export default function AnalyticsPreview() {
           </div>
 
           <div className="analytics-graph relative mt-5 overflow-hidden rounded-[22px] border border-white/[0.06] bg-[#090b13]/75 p-3 sm:mt-7 sm:p-5">
-            <div className="absolute inset-0 analytics-graph-grid" aria-hidden="true" />
             <svg viewBox="0 0 760 300" className="relative z-10 h-auto w-full" role="img" aria-label="Декоративная иллюстрация анализа тренировки">
               <defs>
                 <linearGradient id="ponglab-line" x1="0" x2="1" y1="0" y2="0">
