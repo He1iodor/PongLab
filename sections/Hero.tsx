@@ -12,8 +12,8 @@ import StrokeReveal from "@/components/StrokeReveal";
 
 const headlineLines = [
   { text: "Тренируйся", accent: false },
-  { text: "умнее.", accent: false },
-  { text: "Играй сильнее.", accent: true },
+  { text: "умнее", accent: false },
+  { text: "Играй сильнее", accent: true },
 ];
 
 const stats = [
