@@ -1,15 +1,15 @@
 @import "tailwindcss";
 
 :root {
-  --background: #080910;
-  --surface: #11121c;
-  --card: rgba(15, 17, 29, 0.78);
-  --accent: #6b30ce;
-  --accent-bright: #9c7aff;
-  --accent-dark: #3e1d75;
-  --text: #ffffff;
-  --text-secondary: rgba(255, 255, 255, 0.72);
-  --text-muted: rgba(255, 255, 255, 0.45);
+  --background: #0b0b08;
+  --surface: #151510;
+  --card: rgba(25, 26, 22, 0.84);
+  --accent: #d7c268;
+  --accent-bright: #f0df87;
+  --accent-dark: #a78f43;
+  --text: #f0eee5;
+  --text-secondary: rgba(240, 238, 229, 0.74);
+  --text-muted: rgba(240, 238, 229, 0.46);
 }
 
 * {
@@ -19,7 +19,7 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 6rem;
-  scrollbar-color: rgba(170, 143, 255, 0.38) #080910;
+  scrollbar-color: rgba(215, 194, 104, 0.42) #080910;
   scrollbar-width: thin;
 }
 
@@ -27,8 +27,8 @@ body {
   min-width: 320px;
   overflow-x: hidden;
   background:
-    radial-gradient(ellipse at 82% 6%, rgba(84, 55, 142, 0.12), transparent 34rem),
-    radial-gradient(ellipse at 8% 62%, rgba(39, 67, 117, 0.08), transparent 30rem),
+    radial-gradient(ellipse at 82% 6%, rgba(196, 173, 91, 0.075), transparent 34rem),
+    radial-gradient(ellipse at 8% 62%, rgba(240, 238, 229, 0.035), transparent 30rem),
     var(--background);
   color: var(--text);
   font-family: Montserrat, system-ui, sans-serif;
@@ -37,7 +37,7 @@ body {
 
 ::selection {
   color: white;
-  background: rgba(139, 92, 246, 0.68);
+  background: rgba(215, 194, 104, 0.68);
 }
 
 a,
@@ -55,7 +55,7 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid #bba4ff;
+  outline: 2px solid #f0df87;
   outline-offset: 4px;
 }
 
@@ -84,21 +84,50 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   display: inline-flex;
   align-items: center;
   gap: 0.65rem;
-  border: 1px solid rgba(173, 148, 255, 0.17);
+  border: 1px solid rgba(215, 194, 104, 0.22);
   border-radius: 9999px;
-  background: rgba(139, 92, 246, 0.07);
+  background: rgba(215, 194, 104, 0.075);
   padding: 0.62rem 0.9rem;
-  color: rgba(218, 205, 255, 0.72);
+  color: rgba(240, 223, 135, 0.82);
   font-size: 0.65rem;
   font-weight: 650;
   letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 
+.button-gold {
+  background-image: linear-gradient(122deg, #f3e6a8 0%, #d7c268 34%, #a78f43 72%, #e8d47a 100%);
+  color: #17150e;
+  box-shadow: 0 12px 40px rgba(183, 153, 67, 0.26), inset 0 1px 0 rgba(255, 251, 226, 0.58), inset 0 0 0 1px rgba(255, 244, 197, 0.42);
+  transition: filter 240ms ease, box-shadow 280ms ease;
+}
+
+.button-gold:hover {
+  background-image: linear-gradient(122deg, #fff1ad 0%, #e4cc6f 34%, #bc9d45 72%, #f0df87 100%);
+  box-shadow: 0 17px 48px rgba(183, 153, 67, 0.34), inset 0 1px 0 rgba(255, 252, 232, 0.7), inset 0 0 0 1px rgba(255, 246, 205, 0.56);
+  filter: saturate(1.04) brightness(1.025);
+}
+
+.button-gold-outline {
+  border-color: rgba(215, 194, 104, 0.32);
+  background: linear-gradient(135deg, rgba(215, 194, 104, 0.12), rgba(215, 194, 104, 0.035));
+  color: rgba(242, 240, 229, 0.94);
+  box-shadow: inset 0 1px 0 rgba(255, 242, 189, 0.07), 0 8px 26px rgba(0, 0, 0, 0.18);
+  transition: border-color 240ms ease, background 240ms ease, box-shadow 280ms ease, color 240ms ease;
+}
+
+.button-gold-outline:hover {
+  border-color: rgba(240, 223, 135, 0.66);
+  background: linear-gradient(135deg, rgba(215, 194, 104, 0.2), rgba(215, 194, 104, 0.075));
+  color: #fffaf0;
+  box-shadow: inset 0 1px 0 rgba(255, 242, 189, 0.12), 0 0 28px rgba(215, 194, 104, 0.12);
+}
+
+
 .landing-hero {
   background:
-    radial-gradient(ellipse at 74% 44%, rgba(76, 80, 145, 0.13), transparent 34rem),
-    linear-gradient(180deg, #090a12 0%, #080910 78%, #090a12 100%);
+    radial-gradient(ellipse at 74% 44%, rgba(196, 173, 91, 0.095), transparent 34rem),
+    linear-gradient(180deg, #0b0b08 0%, #080910 78%, #0b0b08 100%);
 }
 
 .hero-pointer-glow {
@@ -111,13 +140,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .hero-edge-fade {
   background:
-    linear-gradient(90deg, rgba(8, 9, 16, 0.46) 0%, transparent 18%, transparent 82%, rgba(8, 9, 16, 0.38) 100%),
-    linear-gradient(180deg, rgba(8, 9, 16, 0.14), transparent 18%, transparent 78%, rgba(8, 9, 16, 0.8));
+    linear-gradient(90deg, rgba(11, 11, 8, 0.46) 0%, transparent 18%, transparent 82%, rgba(11, 11, 8, 0.38) 100%),
+    linear-gradient(180deg, rgba(11, 11, 8, 0.14), transparent 18%, transparent 78%, rgba(11, 11, 8, 0.8));
 }
 
 .hero-heading-accent {
-  color: #b6a0ff;
-  text-shadow: 0 0 38px rgba(139, 92, 246, 0.2);
+  color: #f0df87;
+  text-shadow: 0 0 38px rgba(215, 194, 104, 0.2);
 }
 
 .hero-visual-aura {
@@ -179,7 +208,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .hero-stat-card::before {
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse at 50% 0%, rgba(157, 125, 255, 0.1), transparent 72%);
+  background: radial-gradient(ellipse at 50% 0%, rgba(215, 194, 104, 0.1), transparent 72%);
   content: "";
 }
 
@@ -189,7 +218,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   left: 18%;
   width: 64%;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(189, 166, 255, 0.42), transparent);
+  background: linear-gradient(90deg, transparent, rgba(240, 223, 135, 0.48), transparent);
   content: "";
 }
 
@@ -200,19 +229,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .section-glow--violet {
-  background: radial-gradient(circle, rgba(113, 72, 205, 0.5), transparent 70%);
+  background: radial-gradient(circle, rgba(215, 194, 104, 0.36), transparent 70%);
 }
 
 .section-glow--blue {
-  background: radial-gradient(circle, rgba(48, 109, 207, 0.45), transparent 70%);
+  background: radial-gradient(circle, rgba(215, 194, 104, 0.24), transparent 70%);
 }
 
 .section-line {
-  background: linear-gradient(180deg, transparent, rgba(177, 154, 241, 0.28), transparent);
+  background: linear-gradient(180deg, transparent, rgba(215, 194, 104, 0.24), transparent);
 }
 
 .how-it-works-connector {
-  background: linear-gradient(90deg, transparent, rgba(158, 126, 236, 0.28), transparent);
+  background: linear-gradient(90deg, transparent, rgba(215, 194, 104, 0.22), transparent);
 }
 
 .how-step-card,
@@ -222,7 +251,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .how-step-card-shine {
-  background: radial-gradient(ellipse at 80% 6%, rgba(156, 122, 255, 0.13), transparent 50%);
+  background: radial-gradient(ellipse at 80% 6%, rgba(215, 194, 104, 0.12), transparent 50%);
 }
 
 .how-step-card-number,
@@ -237,17 +266,17 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   width: 42rem;
   height: 42rem;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(76, 65, 130, 0.13), transparent 68%);
+  background: radial-gradient(circle, rgba(215, 194, 104, 0.08), transparent 68%);
   content: "";
   filter: blur(35px);
 }
 
 .feature-group-glow {
-  background: radial-gradient(circle, rgba(145, 102, 255, 0.28), transparent 70%);
+  background: radial-gradient(circle, rgba(215, 194, 104, 0.18), transparent 70%);
 }
 
 .feature-bullet {
-  box-shadow: 0 0 12px rgba(158, 128, 255, 0.42);
+  box-shadow: 0 0 12px rgba(240, 223, 135, 0.48);
 }
 
 .analytics-panel {
@@ -255,22 +284,22 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 
 .analytics-panel-glow {
-  background: radial-gradient(circle, rgba(91, 110, 229, 0.2), transparent 70%);
+  background: radial-gradient(circle, rgba(215, 194, 104, 0.16), transparent 70%);
   filter: blur(42px);
 }
 
 .cta-card {
-  background: linear-gradient(118deg, rgba(24, 21, 37, 0.97), rgba(17, 19, 31, 0.95) 58%, rgba(18, 22, 38, 0.96));
+  background: linear-gradient(118deg, rgba(27, 26, 19, 0.98), rgba(20, 20, 15, 0.98) 58%, rgba(16, 16, 12, 0.98));
   box-shadow: 0 30px 100px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.035);
 }
 
 .cta-orb--one {
-  background: radial-gradient(circle, rgba(133, 87, 238, 0.3), transparent 70%);
+  background: radial-gradient(circle, rgba(215, 194, 104, 0.28), transparent 70%);
   filter: blur(24px);
 }
 
 .cta-orb--two {
-  background: radial-gradient(circle, rgba(70, 135, 223, 0.18), transparent 70%);
+  background: radial-gradient(circle, rgba(196, 173, 91, 0.14), transparent 70%);
   filter: blur(30px);
 }
 
