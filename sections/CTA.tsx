@@ -21,7 +21,7 @@ export default function CTA() {
         <div className="relative z-10 flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-[740px]">
             <div className="section-eyebrow">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#a98aff]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#f0df87]" />
               Следующий шаг
             </div>
             <h2 className="mt-6 text-balance text-3xl font-bold tracking-[-0.055em] text-white sm:text-5xl lg:text-6xl">
@@ -34,7 +34,7 @@ export default function CTA() {
 
           <Link
             href="/booking"
-            className="inline-flex min-h-14 shrink-0 items-center justify-center rounded-full bg-white px-6 text-sm font-bold text-[#15111f] transition duration-300 hover:-translate-y-0.5 hover:bg-[#e9ddff] hover:shadow-[0_16px_50px_rgba(177,145,255,.2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white sm:px-8"
+            className="button-gold inline-flex min-h-14 shrink-0 items-center justify-center rounded-full px-6 text-sm font-bold transition duration-300 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f0df87] sm:px-8"
           >
             Записаться
           </Link>
