@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowDown, ArrowUpRight } from "lucide-react";
 import { motion, useMotionValue, useReducedMotion, useScroll, useSpring, useTransform } from "framer-motion";
 import { useRef, useState, type PointerEvent } from "react";
 import Counter from "@/components/Counter";
@@ -62,7 +61,6 @@ export default function Hero() {
         className="landing-hero relative isolate flex min-h-[min(100svh,980px)] items-center overflow-hidden bg-[#080910] pb-14 pt-28 text-white sm:pt-32"
       >
         <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-          <div className="hero-grid absolute inset-0" />
           <FloatingParticles />
           <motion.div
             className="hero-pointer-glow absolute left-[20%] top-[20%] h-[28rem] w-[28rem] rounded-full"
@@ -73,23 +71,15 @@ export default function Hero() {
 
         <div className="relative z-10 mx-auto grid w-full max-w-[1440px] grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-[minmax(0,0.96fr)_minmax(25rem,1.04fr)] lg:gap-6 xl:px-12">
           <div className="relative z-20 mx-auto w-full max-w-[720px] lg:mx-0">
-            <motion.div
-              initial={prefersReducedMotion ? false : { opacity: 1, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: prefersReducedMotion ? 0 : 0.55, delay: prefersReducedMotion ? 0 : 0.12 }}
-              className="mb-6 inline-flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.045] px-4 py-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/65 backdrop-blur-xl sm:text-xs"
-            >
-              <span className="hero-live-dot h-1.5 w-1.5 rounded-full bg-[#a98aff]" />
-              Настольный теннис с роботом-тренажёром
-            </motion.div>
 
-            <h1 className="hero-heading text-[clamp(2.75rem,6.1vw,5.9rem)] font-black leading-[0.91] tracking-[-0.075em]">
+
+            <h1 className="hero-heading max-w-full text-[clamp(1.9rem,7.2vw,5.9rem)] font-black leading-[0.98] tracking-[-0.055em]">
               <span className="sr-only">Тренируйся умнее. Играй сильнее.</span>
               <span aria-hidden="true" className="block">
                 {headlineLines.map((line, lineIndex) => (
                   <span
                     key={line.text}
-                    className={`block overflow-hidden whitespace-nowrap pb-[0.08em] ${line.accent ? "hero-heading-accent" : "text-white"}`}
+                    className={`block max-w-full pb-[0.08em] text-balance ${line.accent ? "hero-heading-accent" : "text-white"}`}
                   >
                     {Array.from(line.text).map((letter, letterIndex) => (
                       <motion.span
@@ -122,16 +112,15 @@ export default function Hero() {
 
             <div className="mt-8 flex flex-wrap items-center gap-3 sm:mt-9 sm:gap-4">
               <motion.div
-                initial={prefersReducedMotion ? false : { opacity: 1, y: 18, scale: 0.96 }}
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: prefersReducedMotion ? 0 : 0.6, delay: prefersReducedMotion ? 0 : 1.65 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.6, delay: prefersReducedMotion ? 0 : 1.62 }}
               >
                 <Link
                   href="/booking"
-                  className="group inline-flex min-h-14 items-center justify-center gap-4 rounded-full bg-[#8b5cf6] px-6 text-sm font-bold text-white shadow-[0_12px_42px_rgba(115,72,225,.28)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#9d78ff] hover:shadow-[0_16px_50px_rgba(115,72,225,.42)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b99dff] sm:px-7"
+                  className="inline-flex min-h-14 items-center justify-center rounded-full bg-[#8b5cf6] px-6 text-sm font-bold text-white shadow-[0_12px_42px_rgba(115,72,225,.28)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#9d78ff] hover:shadow-[0_16px_50px_rgba(115,72,225,.42)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b99dff] sm:px-7"
                 >
                   Записаться
-                  <ArrowUpRight size={17} className="transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                 </Link>
               </motion.div>
 
@@ -140,11 +129,10 @@ export default function Hero() {
                 onClick={() => setHowItWorksOpen(true)}
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: prefersReducedMotion ? 0 : 0.6, delay: prefersReducedMotion ? 0 : 1.78 }}
-                className="group inline-flex min-h-14 items-center justify-center gap-3 rounded-full border border-white/15 bg-white/[0.045] px-6 text-sm font-semibold text-white/80 backdrop-blur-xl transition duration-300 hover:border-white/30 hover:bg-white/[0.09] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b99dff] sm:px-7"
+                transition={{ duration: prefersReducedMotion ? 0 : 0.6, delay: prefersReducedMotion ? 0 : 1.62 }}
+                className="inline-flex min-h-14 items-center justify-center rounded-full border border-white/15 bg-white/[0.045] px-6 text-sm font-semibold text-white/80 backdrop-blur-xl transition duration-300 hover:border-white/30 hover:bg-white/[0.09] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b99dff] sm:px-7"
               >
                 Узнать больше
-                <ArrowDown size={15} className="transition-transform duration-300 group-hover:translate-y-0.5" />
               </motion.button>
             </div>
 
@@ -176,12 +164,10 @@ export default function Hero() {
 
           <div className="hero-visual relative mx-auto flex aspect-square w-full max-w-[34rem] items-center justify-center lg:max-w-[42rem]">
             <div className="hero-visual-aura absolute inset-[13%] rounded-full" aria-hidden="true" />
-            <div className="hero-orbit hero-orbit--outer absolute inset-[3%] rounded-full" aria-hidden="true" />
             <div className="hero-orbit hero-orbit--inner orbit-spin absolute inset-[11%] rounded-full" aria-hidden="true">
               <div className="orbit-core absolute inset-0 rounded-full" />
               <div className="orbit-trail absolute inset-0 rounded-full" />
             </div>
-            <div className="hero-orbit-cross absolute inset-[20%] rounded-full" aria-hidden="true" />
 
             <motion.div style={{ y: prefersReducedMotion ? 0 : robotParallaxY }} className="relative z-10 w-[88%]">
               <motion.div
@@ -204,15 +190,13 @@ export default function Hero() {
                     height={732}
                     priority
                     sizes="(min-width: 1280px) 40vw, (min-width: 1024px) 46vw, 82vw"
-                    className="relative z-10 h-auto w-full drop-shadow-[0_24px_70px_rgba(43,111,255,.24)]"
+                    className="relative z-10 h-auto w-full drop-shadow-[0_24px_70px_rgba(215,170,54,.3)]"
                   />
                 </motion.div>
               </motion.div>
             </motion.div>
 
-            <div className="hero-visual-caption absolute bottom-[8%] left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-[#0b0c16]/75 px-4 py-2 text-[9px] font-semibold uppercase tracking-[0.22em] text-white/55 backdrop-blur-xl sm:text-[10px]">
-              Робот-тренажёр PongLab
-            </div>
+
           </div>
         </div>
 
