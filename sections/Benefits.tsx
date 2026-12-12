@@ -40,7 +40,7 @@ export default function Benefits() {
         >
           <div className="max-w-[740px]">
             <div className="section-eyebrow">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#a98aff]" />
+              <span className="h-1.5 w-1.5 rounded-full bg-[#f0df87]" />
               Возможности PongLab
             </div>
             <h2 className="mt-6 text-balance text-3xl font-bold tracking-[-0.055em] text-white sm:text-5xl lg:text-6xl">
@@ -68,12 +68,12 @@ export default function Benefits() {
                   ease: "easeOut",
                 }}
                 whileHover={prefersReducedMotion ? undefined : { y: -6 }}
-                className="feature-group-card group relative min-h-[310px] overflow-hidden rounded-[26px] border border-white/[0.09] bg-[#0f1019]/80 p-6 backdrop-blur-xl sm:p-8"
+                className="feature-group-card group relative min-h-[310px] overflow-hidden rounded-[26px] border border-white/[0.09] bg-[#191a16]/80 p-6 backdrop-blur-xl sm:p-8"
               >
                 <div className="feature-group-glow absolute -right-20 -top-20 h-64 w-64 rounded-full opacity-0 blur-[85px] transition-opacity duration-500 group-hover:opacity-100" aria-hidden="true" />
                 <div className="relative z-10 flex items-center justify-between">
                   <span className="text-[11px] font-bold tracking-[0.2em] text-white/38">{group.number}</span>
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.045] text-[#c2afff] transition-colors duration-300 group-hover:border-[#9b7aff]/35 group-hover:bg-[#8b5cf6]/15">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.045] text-[#f0df87] transition-colors duration-300 group-hover:border-[#d7c268]/35 group-hover:bg-[#d7c268]/15">
                     <Icon size={20} strokeWidth={1.6} />
                   </span>
                 </div>
@@ -81,7 +81,7 @@ export default function Benefits() {
                 <ul className="relative z-10 mt-6 space-y-3">
                   {group.features.map((feature) => (
                     <li key={feature} className="flex items-start gap-3 text-sm leading-6 text-white/62">
-                      <span className="feature-bullet mt-[0.55rem] h-1.5 w-1.5 shrink-0 rounded-full bg-[#9e80ff]" aria-hidden="true" />
+                      <span className="feature-bullet mt-[0.55rem] h-1.5 w-1.5 shrink-0 rounded-full bg-[#d7c268]" aria-hidden="true" />
                       <span>{feature}</span>
                     </li>
                   ))}
