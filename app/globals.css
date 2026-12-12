@@ -370,7 +370,10 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
 .hero-heading-accent {
   color: #f0df87;
-  text-shadow: 0 0 38px rgba(215, 194, 104, 0.2);
+  background: transparent;
+  box-shadow: none;
+  filter: none;
+  text-shadow: none;
 }
 
 .hero-visual-aura {
