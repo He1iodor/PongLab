@@ -192,12 +192,11 @@ export default function Navbar() {
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen(true)}
               className="
-                flex h-11 w-11 items-center justify-center
-                rounded-xl border border-white/10
-                bg-white/5 lg:hidden
+                mobile-menu-toggle flex h-11 w-11 items-center justify-center
+                rounded-xl border lg:hidden
               "
             >
-              <Menu size={22} />
+              <Menu size={22} className="text-[#F0DF87]" />
             </button>
           </div>
         </div>
@@ -234,11 +233,11 @@ export default function Navbar() {
               aria-label="Закрыть меню"
               onClick={() => setMobileOpen(false)}
               className="
-                flex h-11 w-11 items-center justify-center
-                rounded-xl border border-white/10 bg-white/5
+                mobile-menu-toggle flex h-11 w-11 items-center justify-center
+                rounded-xl border
               "
             >
-              <X size={22} />
+              <X size={22} className="text-[#F0DF87]" />
             </button>
           </div>
 
