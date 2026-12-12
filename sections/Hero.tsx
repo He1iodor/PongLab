@@ -149,14 +149,14 @@ export default function Hero() {
             </div>
           </div>
 
-          <div className="hero-visual relative mx-auto hidden aspect-square w-full max-w-[34rem] items-center justify-center md:flex">
+          <div className="hero-visual pointer-events-none absolute -right-36 top-16 z-0 flex aspect-square w-72 items-center justify-center opacity-30 md:pointer-events-auto md:relative md:right-auto md:top-auto md:z-auto md:mx-auto md:w-full md:max-w-[34rem] md:opacity-100">
             <div className="hero-visual-aura absolute inset-[13%] rounded-full" aria-hidden="true" />
             <div className="hero-orbit hero-orbit--inner orbit-spin absolute inset-[11%] rounded-full" aria-hidden="true">
               <div className="orbit-core absolute inset-0 rounded-full" />
               <div className="orbit-trail absolute inset-0 rounded-full" />
             </div>
 
-            <motion.div style={{ y: prefersReducedMotion ? 0 : robotParallaxY }} className="relative z-10 w-[88%]">
+            <motion.div style={{ y: prefersReducedMotion ? 0 : robotParallaxY }} className="relative z-10 hidden w-[88%] md:block">
               <motion.div
                 style={{
                   x: prefersReducedMotion ? 0 : robotX,
