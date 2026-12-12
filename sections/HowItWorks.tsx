@@ -1,6 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
+import StrokeReveal from "@/components/StrokeReveal";
 import { ArrowDownRight, BarChart3, CircleDot } from "lucide-react";
 
 const steps = [
@@ -46,7 +47,8 @@ export default function HowItWorks() {
           </div>
 
           <h2 className="mt-6 text-balance text-3xl font-bold tracking-[-0.055em] text-white sm:text-5xl lg:text-6xl">
-            Тренировка нового поколения
+            <span className="sr-only">Тренировка нового поколения</span>
+            <StrokeReveal text="Тренировка нового поколения" className="stroke-reveal--block" />
           </h2>
           <p className="mx-auto mt-5 max-w-[680px] text-pretty text-sm leading-7 text-white/55 sm:mt-6 sm:text-lg sm:leading-8">
             Робот, аналитика и искусственный интеллект работают вместе, чтобы ускорить твой прогресс.

@@ -7,6 +7,8 @@ import { useRef, useState, type PointerEvent } from "react";
 import Counter from "@/components/Counter";
 import FloatingParticles from "@/components/FloatingParticles";
 import HowItWorksModal from "@/components/HowItWorksModal";
+import AnimatedButtonContent from "@/components/AnimatedButtonContent";
+import StrokeReveal from "@/components/StrokeReveal";
 
 const headlineLines = [
   { text: "Тренируйся", accent: false },
@@ -77,26 +79,14 @@ export default function Hero() {
               <span className="sr-only">Тренируйся умнее. Играй сильнее.</span>
               <span aria-hidden="true" className="block">
                 {headlineLines.map((line, lineIndex) => (
-                  <span
+                  <StrokeReveal
                     key={line.text}
-                    className={`block max-w-full whitespace-nowrap pb-[0.08em] ${line.accent ? "hero-heading-accent" : "text-white"}`}
-                  >
-                    {Array.from(line.text).map((letter, letterIndex) => (
-                      <motion.span
-                        key={`${lineIndex}-${letterIndex}`}
-                        initial={prefersReducedMotion ? false : { opacity: 1, y: "28%", rotateX: -16, filter: "blur(1.5px)" }}
-                        animate={{ opacity: 1, y: "0%", rotateX: 0, filter: "blur(0px)" }}
-                        transition={{
-                          duration: prefersReducedMotion ? 0 : 0.48,
-                          delay: prefersReducedMotion ? 0 : 0.16 + lineIndex * 0.2 + letterIndex * 0.028,
-                          ease: "easeOut",
-                        }}
-                        className="inline-block"
-                      >
-                        {letter === " " ? "\u00a0" : letter}
-                      </motion.span>
-                    ))}
-                  </span>
+                    text={line.text}
+                    delay={lineIndex * 0.14}
+                    strokeColor="#D7C268"
+                    fillColor={line.accent ? "#F0DF87" : "#F0EEE5"}
+                    className={`stroke-reveal--line max-w-full whitespace-nowrap pb-[0.08em] ${line.accent ? "hero-heading-accent" : "text-white"}`}
+                  />
                 ))}
               </span>
             </h1>
@@ -116,11 +106,8 @@ export default function Hero() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ duration: prefersReducedMotion ? 0 : 0.6, delay: prefersReducedMotion ? 0 : 1.62 }}
               >
-                <Link
-                  href="/booking"
-                  className="button-gold inline-flex min-h-14 items-center justify-center rounded-full px-6 text-sm font-bold transition duration-300 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f0df87] sm:px-7"
-                >
-                  Записаться
+                <Link href="/booking" className="ponglab-button inline-flex min-h-14 items-center justify-center text-sm font-bold">
+                  <AnimatedButtonContent>Записаться</AnimatedButtonContent>
                 </Link>
               </motion.div>
 
@@ -130,9 +117,9 @@ export default function Hero() {
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ duration: prefersReducedMotion ? 0 : 0.6, delay: prefersReducedMotion ? 0 : 1.62 }}
-                className="button-gold-outline inline-flex min-h-14 items-center justify-center rounded-full border px-6 text-sm font-semibold backdrop-blur-xl transition duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f0df87] sm:px-7"
+                className="ponglab-button inline-flex min-h-14 items-center justify-center text-sm font-semibold backdrop-blur-xl"
               >
-                Узнать больше
+                <AnimatedButtonContent>Узнать больше</AnimatedButtonContent>
               </motion.button>
             </div>
 

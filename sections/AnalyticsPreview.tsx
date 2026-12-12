@@ -1,6 +1,7 @@
 "use client";
 
 import { motion, useReducedMotion } from "framer-motion";
+import StrokeReveal from "@/components/StrokeReveal";
 
 export default function AnalyticsPreview() {
   const prefersReducedMotion = useReducedMotion() ?? false;
@@ -21,7 +22,8 @@ export default function AnalyticsPreview() {
             После тренировки
           </div>
           <h2 className="mt-6 text-balance text-3xl font-bold tracking-[-0.055em] text-white sm:text-5xl lg:text-6xl">
-            Личная статистика
+            <span className="sr-only">Личная статистика</span>
+            <StrokeReveal text="Личная статистика" className="stroke-reveal--block" />
           </h2>
           <p className="mt-5 max-w-[460px] text-sm leading-7 text-white/55 sm:text-lg sm:leading-8">
             Анализируйте статистику и результаты каждой тренировки.

@@ -2,6 +2,7 @@
 
 import { Calendar, BarChart3, Target } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
+import StrokeReveal from "@/components/StrokeReveal";
 
 const groups = [
   {
@@ -44,8 +45,9 @@ export default function Benefits() {
               Возможности PongLab
             </div>
             <h2 className="mt-6 text-balance text-3xl font-bold tracking-[-0.055em] text-white sm:text-5xl lg:text-6xl">
-              Всё для тренировки — в одном ритме
-            </h2>
+            <span className="sr-only">Всё для тренировки — в одном ритме</span>
+            <StrokeReveal text="Всё для тренировки — в одном ритме" className="stroke-reveal--block" />
+          </h2>
           </div>
           <p className="max-w-[320px] text-sm leading-7 text-white/48 sm:pb-1">
             Подберите тариф под свои цели и уровень подготовки.

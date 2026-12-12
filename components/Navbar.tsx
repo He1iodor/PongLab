@@ -10,6 +10,7 @@ import TariffsModal from "@/components/tariffs/TariffsModal";
 import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import AnimatedButtonContent from "@/components/AnimatedButtonContent";
 
 const navItems = [
   { title: "Принцип работы", href: "/how-it-works" },
@@ -49,13 +50,7 @@ export default function Navbar() {
 
   return (
     <>
-      <motion.header
-        initial={prefersReducedMotion ? false : { opacity: 1, y: -22, rotateX: -10 }}
-        animate={{ opacity: 1, y: 0, rotateX: 0 }}
-        transition={{ duration: prefersReducedMotion ? 0 : 0.78, delay: prefersReducedMotion ? 0 : 0.08, ease: "easeOut" }}
-        style={{ transformPerspective: 1000, transformOrigin: "top center" }}
-        className="fixed top-0 left-0 z-50 flex w-full justify-center"
-      >
+      <motion.header className="fixed top-0 left-0 z-50 flex w-full justify-center slide-rotate-hor-top">
         <div
           className={`
             flex w-[94%] max-w-[1450px]
@@ -185,19 +180,9 @@ export default function Navbar() {
             <button
               type="button"
               onClick={openAccount}
-              className="
-                hidden md:flex
-                relative items-center justify-center
-                overflow-hidden rounded-[18px]
-                button-gold
-                px-4 py-3 font-semibold text-[#17150e]
-                transition-all duration-300
-                hover:scale-105
-                lg:px-6
-              "
+              className="hidden md:inline-flex ponglab-button items-center justify-center text-sm font-semibold"
             >
-              <span className="pointer-events-none absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent transition-all duration-700 hover:translate-x-full" />
-              <span className="relative z-10">Личный кабинет</span>
+              <AnimatedButtonContent>Личный кабинет</AnimatedButtonContent>
             </button>
 
             {/* Кнопка меню на планшете и телефоне */}
@@ -322,15 +307,9 @@ export default function Navbar() {
             <button
               type="button"
               onClick={openAccount}
-              className="
-                w-full rounded-2xl
-                button-gold
-                px-6 py-4 text-left text-lg font-semibold text-[#17150e]
-                transition-all duration-300
-                active:scale-[0.98]
-              "
+              className="ponglab-button ponglab-button--wide flex w-full items-center justify-start text-left text-lg font-semibold"
             >
-              Личный кабинет
+              <AnimatedButtonContent>Личный кабинет</AnimatedButtonContent>
             </button>
           </nav>
         </motion.div>

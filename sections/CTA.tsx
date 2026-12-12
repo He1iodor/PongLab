@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import AnimatedButtonContent from "@/components/AnimatedButtonContent";
 import { motion, useReducedMotion } from "framer-motion";
+import StrokeReveal from "@/components/StrokeReveal";
 
 export default function CTA() {
   const prefersReducedMotion = useReducedMotion() ?? false;
@@ -25,18 +27,16 @@ export default function CTA() {
               Следующий шаг
             </div>
             <h2 className="mt-6 text-balance text-3xl font-bold tracking-[-0.055em] text-white sm:text-5xl lg:text-6xl">
-              Забронируйте время
-            </h2>
+            <span className="sr-only">Забронируйте время</span>
+            <StrokeReveal text="Забронируйте время" className="stroke-reveal--block" />
+          </h2>
             <p className="mt-5 max-w-[540px] text-sm leading-7 text-white/58 sm:text-lg sm:leading-8">
               Выберите свободный слот в календаре и подтвердите тренировку.
             </p>
           </div>
 
-          <Link
-            href="/booking"
-            className="button-gold inline-flex min-h-14 shrink-0 items-center justify-center rounded-full px-6 text-sm font-bold transition duration-300 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f0df87] sm:px-8"
-          >
-            Записаться
+          <Link href="/booking" className="ponglab-button inline-flex min-h-14 shrink-0 items-center justify-center text-sm font-bold">
+            <AnimatedButtonContent>Записаться</AnimatedButtonContent>
           </Link>
         </div>
       </motion.div>
