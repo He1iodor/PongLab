@@ -41,7 +41,7 @@ export default function HowItWorks() {
           className="mx-auto max-w-[820px] text-center"
         >
           <div className="section-eyebrow">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#a98aff]" />
+            <span className="h-1.5 w-1.5 rounded-full bg-[#f0df87]" />
             Как это работает
           </div>
 
@@ -71,12 +71,12 @@ export default function HowItWorks() {
                   ease: "easeOut",
                 }}
                 whileHover={prefersReducedMotion ? undefined : { y: -7, transition: { duration: 0.25 } }}
-                className="how-step-card group relative min-h-[280px] overflow-hidden rounded-[26px] border border-white/[0.09] bg-[#10111b]/80 p-6 backdrop-blur-xl sm:p-8"
+                className="how-step-card group relative min-h-[280px] overflow-hidden rounded-[26px] border border-white/[0.09] bg-[#191a16]/80 p-6 backdrop-blur-xl sm:p-8"
               >
                 <div className="how-step-card-shine pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500 group-hover:opacity-100" aria-hidden="true" />
                 <div className="relative z-10 flex items-start justify-between">
-                  <span className="text-[11px] font-bold tracking-[0.2em] text-[#bba6ff]">{step.number}</span>
-                  <span className="how-step-icon flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.045] text-white/75 transition duration-300 group-hover:border-[#9b7aff]/35 group-hover:bg-[#8b5cf6]/15 group-hover:text-white">
+                  <span className="text-[11px] font-bold tracking-[0.2em] text-[#f0df87]">{step.number}</span>
+                  <span className="how-step-icon flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.045] text-white/75 transition duration-300 group-hover:border-[#d7c268]/35 group-hover:bg-[#d7c268]/15 group-hover:text-white">
                     <Icon size={19} strokeWidth={1.7} />
                   </span>
                 </div>
