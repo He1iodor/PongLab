@@ -192,7 +192,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   isolation: isolate;
   gap: 4px;
   min-height: 56px;
-  padding: 12px 32px;
+  padding: 12px 28px;
   overflow: hidden;
   border: 4px solid transparent;
   border-radius: 9999px;
