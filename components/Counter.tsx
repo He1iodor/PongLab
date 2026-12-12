@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  animate,
-  motion,
-  useInView,
-  useMotionValue,
-  useReducedMotion,
-  useTransform,
-} from "framer-motion";
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 
 interface CounterProps {
   end: number;
@@ -17,32 +9,24 @@ interface CounterProps {
 export default function Counter({
   end,
 }: CounterProps) {
-  const counterRef = useRef<HTMLSpanElement | null>(null);
-  const isInView = useInView(counterRef, { once: true, amount: 0.35 });
-  const prefersReducedMotion = useReducedMotion() ?? false;
-  const count = useMotionValue(0);
-  const roundedCount = useTransform(count, (value) => Math.round(value));
+  const [count, setCount] = useState(0);
 
   useEffect(() => {
-    if (!isInView) return;
+    let start = 0;
 
-    if (prefersReducedMotion) {
-      count.set(end);
-      return;
-    }
+    const timer = setInterval(() => {
+      start += Math.ceil(end / 60);
 
-    const controls = animate(count, end, {
-      duration: 1.8,
-      delay: 0.12,
-      ease: [0.22, 1, 0.36, 1],
-    });
+      if (start >= end) {
+        start = end;
+        clearInterval(timer);
+      }
 
-    return () => controls.stop();
-  }, [count, end, isInView, prefersReducedMotion]);
+      setCount(start);
+    }, 25);
 
-  return (
-    <motion.span ref={counterRef}>
-      {roundedCount}
-    </motion.span>
-  );
+    return () => clearInterval(timer);
+  }, [end]);
+
+  return count;
 }
