@@ -73,13 +73,13 @@ export default function Hero() {
           <div className="relative z-20 mx-auto w-full max-w-[720px] lg:mx-0">
 
 
-            <h1 className="hero-heading max-w-full text-[clamp(1.9rem,7.2vw,5.9rem)] font-black leading-[0.98] tracking-[-0.055em]">
+            <h1 className="hero-heading max-w-full text-[clamp(1.8rem,5.2vw,5.6rem)] font-black leading-[0.98] tracking-[-0.055em]">
               <span className="sr-only">Тренируйся умнее. Играй сильнее.</span>
               <span aria-hidden="true" className="block">
                 {headlineLines.map((line, lineIndex) => (
                   <span
                     key={line.text}
-                    className={`block max-w-full pb-[0.08em] text-balance ${line.accent ? "hero-heading-accent" : "text-white"}`}
+                    className={`block max-w-full whitespace-nowrap pb-[0.08em] ${line.accent ? "hero-heading-accent" : "text-white"}`}
                   >
                     {Array.from(line.text).map((letter, letterIndex) => (
                       <motion.span
