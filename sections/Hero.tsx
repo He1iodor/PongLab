@@ -60,7 +60,7 @@ export default function Hero() {
         ref={heroRef}
         onPointerMove={handlePointerMove}
         onPointerLeave={resetPointer}
-        className="landing-hero relative isolate flex min-h-[100svh] items-center overflow-hidden bg-[#0b0b08] text-white"
+        className="landing-hero relative isolate flex min-h-[min(100svh,980px)] items-center overflow-hidden bg-[#0b0b08] pb-14 pt-28 text-white sm:pt-32"
       >
         <div className="pointer-events-none absolute inset-0" aria-hidden="true">
           <FloatingParticles />
@@ -71,11 +71,11 @@ export default function Hero() {
           <div className="hero-edge-fade absolute inset-0" />
         </div>
 
-        <div className="relative z-10 mx-auto grid w-full max-w-[1440px] grid-cols-1 items-center gap-8 px-5 sm:px-8 md:grid-cols-[minmax(0,0.92fr)_minmax(20rem,1.08fr)] md:gap-6 xl:px-12">
-          <div className="hero-copy relative z-20 mx-auto w-full max-w-[720px] lg:mx-0">
+        <div className="relative z-10 mx-auto grid w-full max-w-[1440px] grid-cols-1 items-center gap-8 px-5 sm:px-8 lg:grid-cols-[minmax(0,0.96fr)_minmax(25rem,1.04fr)] lg:gap-6 xl:px-12">
+          <div className="relative z-20 mx-auto w-full max-w-[720px] lg:mx-0">
 
 
-            <h1 className="hero-heading max-w-full font-black leading-[0.98] tracking-[-0.055em]">
+            <h1 className="hero-heading max-w-full text-[clamp(1.8rem,5.2vw,5.6rem)] font-black leading-[0.98] tracking-[-0.055em]">
               <span className="sr-only">Тренируйся умнее. Играй сильнее.</span>
               <span aria-hidden="true" className="block">
                 {headlineLines.map((line, lineIndex) => (
@@ -95,12 +95,12 @@ export default function Hero() {
               initial={prefersReducedMotion ? false : { opacity: 1, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.6, delay: prefersReducedMotion ? 0 : 0.88 }}
-              className="hero-description mt-5 max-w-[590px] text-sm leading-7 text-white/65 sm:mt-7 sm:text-base sm:leading-8 lg:text-lg"
+              className="mt-5 max-w-[590px] text-sm leading-7 text-white/65 sm:mt-7 sm:text-base sm:leading-8 lg:text-lg"
             >
               Персональные тренировки с роботизированной подачей, аналитикой и тысячами качественных повторений.
             </motion.p>
 
-            <div className="hero-actions mt-8 flex flex-wrap items-center gap-3 sm:mt-9 sm:gap-4">
+            <div className="mt-8 flex flex-wrap items-center gap-3 sm:mt-9 sm:gap-4">
               <motion.div
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -123,7 +123,7 @@ export default function Hero() {
               </motion.button>
             </div>
 
-            <div className="hero-stats mt-8 grid max-w-[560px] grid-cols-3 gap-2 sm:mt-10 sm:gap-3">
+            <div className="mt-8 grid max-w-[560px] grid-cols-3 gap-2 sm:mt-10 sm:gap-3">
               {stats.map((stat, index) => (
                 <motion.div
                   key={stat.label}
@@ -149,14 +149,14 @@ export default function Hero() {
             </div>
           </div>
 
-          <div className="hero-visual pointer-events-none absolute -right-36 top-16 z-0 flex aspect-square w-72 items-center justify-center opacity-30 md:pointer-events-auto md:relative md:right-auto md:top-auto md:z-auto md:mx-auto md:w-full md:max-w-[34rem] md:opacity-100">
+          <div className="hero-visual relative mx-auto hidden aspect-square w-full max-w-[34rem] items-center justify-center lg:flex lg:max-w-[42rem]">
             <div className="hero-visual-aura absolute inset-[13%] rounded-full" aria-hidden="true" />
             <div className="hero-orbit hero-orbit--inner orbit-spin absolute inset-[11%] rounded-full" aria-hidden="true">
               <div className="orbit-core absolute inset-0 rounded-full" />
               <div className="orbit-trail absolute inset-0 rounded-full" />
             </div>
 
-            <motion.div style={{ y: prefersReducedMotion ? 0 : robotParallaxY }} className="relative z-10 hidden w-[88%] md:block">
+            <motion.div style={{ y: prefersReducedMotion ? 0 : robotParallaxY }} className="relative z-10 w-[88%]">
               <motion.div
                 style={{
                   x: prefersReducedMotion ? 0 : robotX,

@@ -320,40 +320,6 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   background:
     radial-gradient(ellipse at 74% 44%, rgba(196, 173, 91, 0.095), transparent 34rem),
     linear-gradient(180deg, #0b0b08 0%, #080806 78%, #0b0b08 100%);
-  padding-top: clamp(5rem, 11svh, 7rem);
-  padding-bottom: clamp(1rem, 3svh, 2.5rem);
-}
-
-.hero-copy {
-  min-width: 0;
-  container-type: inline-size;
-}
-
-.hero-heading {
-  font-size: clamp(1.9rem, 7.2cqi, 2.8rem);
-}
-
-.hero-description {
-  margin-top: clamp(0.85rem, 2.8svh, 1.75rem);
-  font-size: clamp(0.9rem, 1.1vw, 1.125rem);
-  line-height: clamp(1.45rem, 3.3svh, 2rem);
-}
-
-.hero-actions {
-  margin-top: clamp(0.85rem, 2.8svh, 1.8rem);
-}
-
-.hero-stats {
-  margin-top: clamp(0.85rem, 2.8svh, 1.85rem);
-}
-
-.hero-stat-card {
-  padding-block: clamp(0.65rem, 1.8svh, 1.25rem);
-  padding-inline: clamp(0.55rem, 1.4vw, 1.25rem);
-}
-
-.hero-visual {
-  max-width: min(42rem, 72svh);
 }
 
 .mobile-menu-toggle {
@@ -371,38 +337,20 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   transform: translateY(-1px);
 }
 
-@media (min-width: 768px) {
-  .hero-heading {
-    font-size: clamp(2rem, min(11cqi, 8svh), 5.6rem);
-  }
-
-  .hero-description {
-    line-height: clamp(1.5rem, 3.2svh, 2rem);
-  }
-}
-
-@media (min-width: 768px) and (max-height: 700px) {
+@media (max-width: 767px) {
   .landing-hero {
-    padding-top: clamp(4.25rem, 9svh, 5.5rem);
-    padding-bottom: clamp(0.65rem, 2svh, 1.25rem);
+    min-height: max(100svh, 42rem);
+    padding-bottom: clamp(2rem, 7svh, 3.5rem);
+    background:
+      radial-gradient(ellipse at 50% 88%, rgba(196, 173, 91, 0.12), transparent 34rem),
+      radial-gradient(ellipse at 82% 34%, rgba(196, 173, 91, 0.07), transparent 28rem),
+      linear-gradient(180deg, #0b0b08 0%, #0c0c09 58%, #11100b 84%, #0b0b08 100%);
   }
 
-  .hero-heading {
-    font-size: clamp(1.8rem, min(10cqi, 7.6svh), 4.7rem);
-  }
-
-  .hero-description {
-    margin-top: clamp(0.55rem, 1.8svh, 0.9rem);
-    line-height: 1.45;
-  }
-
-  .hero-actions,
-  .hero-stats {
-    margin-top: clamp(0.6rem, 2svh, 1rem);
-  }
-
-  .hero-stat-card {
-    padding-block: 0.55rem;
+  .hero-edge-fade {
+    background:
+      linear-gradient(90deg, rgba(11, 11, 8, 0.32) 0%, transparent 18%, transparent 82%, rgba(11, 11, 8, 0.28) 100%),
+      linear-gradient(180deg, rgba(11, 11, 8, 0.1) 0%, transparent 20%, transparent 100%);
   }
 }
 
