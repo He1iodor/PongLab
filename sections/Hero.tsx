@@ -123,7 +123,7 @@ export default function Hero() {
               </motion.button>
             </div>
 
-            <div className="mt-8 grid max-w-[560px] grid-cols-3 gap-2 sm:mt-10 sm:gap-3">
+            <div className="mt-5 grid max-w-[560px] grid-cols-3 gap-2 sm:mt-6 sm:gap-3">
               {stats.map((stat, index) => (
                 <motion.div
                   key={stat.label}
