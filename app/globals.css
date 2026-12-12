@@ -19,7 +19,7 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 6rem;
-  scrollbar-color: rgba(215, 194, 104, 0.42) #080910;
+  scrollbar-color: rgba(215, 194, 104, 0.42) #080806;
   scrollbar-width: thin;
 }
 
@@ -127,7 +127,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .landing-hero {
   background:
     radial-gradient(ellipse at 74% 44%, rgba(196, 173, 91, 0.095), transparent 34rem),
-    linear-gradient(180deg, #0b0b08 0%, #080910 78%, #0b0b08 100%);
+    linear-gradient(180deg, #0b0b08 0%, #080806 78%, #0b0b08 100%);
 }
 
 .hero-pointer-glow {
