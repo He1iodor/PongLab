@@ -74,11 +74,23 @@ export default function FloatingParticles() {
         const glow = 0.5 + Math.sin(Date.now() * 0.002 + star.x) * 0.5;
 
         ctx.beginPath();
-        ctx.fillStyle = `rgba(180,120,255,${0.3 + glow * 0.4})`;
-        ctx.shadowBlur = 8;
-        ctx.shadowColor = "rgba(180,120,255,0.6)";
+        ctx.fillStyle = `rgba(244, 211, 126, ${0.34 + glow * 0.54})`;
+        ctx.shadowBlur = 7 + glow * 10;
+        ctx.shadowColor = "rgba(244, 211, 126, 0.86)";
         ctx.arc(star.x, star.y, size, 0, Math.PI * 2);
         ctx.fill();
+
+        if (star.z > 0.88 && glow > 0.78) {
+          const flare = size * (3.4 + glow * 1.8);
+          ctx.beginPath();
+          ctx.moveTo(star.x - flare, star.y);
+          ctx.lineTo(star.x + flare, star.y);
+          ctx.moveTo(star.x, star.y - flare);
+          ctx.lineTo(star.x, star.y + flare);
+          ctx.strokeStyle = `rgba(255, 239, 180, ${0.2 + glow * 0.42})`;
+          ctx.lineWidth = 0.6;
+          ctx.stroke();
+        }
       }
 
       // 💫 SHOOTING STARS
@@ -98,9 +110,9 @@ export default function FloatingParticles() {
         ctx.moveTo(s.x, s.y);
         ctx.lineTo(s.x - s.vx * 10, s.y - s.vy * 10);
 
-        ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+        ctx.strokeStyle = `rgba(255, 230, 156, ${alpha})`;
         ctx.shadowBlur = 15;
-        ctx.shadowColor = "rgba(160,120,255,0.8)";
+        ctx.shadowColor = "rgba(244, 211, 126, 0.92)";
         ctx.lineWidth = 2;
         ctx.stroke();
 

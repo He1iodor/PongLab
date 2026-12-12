@@ -1,10 +1,16 @@
 
 import type { Metadata } from "next";
 import "./globals.css";
-import { Montserrat } from "next/font/google";
+import { Manrope, Onest } from "next/font/google";
 
-const montserrat = Montserrat({
+const onest = Onest({
   subsets: ["latin", "cyrillic"],
+  variable: "--font-onest",
+});
+
+const manrope = Manrope({
+  subsets: ["latin", "cyrillic"],
+  variable: "--font-manrope",
 });
 
 const siteTitle = "PongLab — тренировки по настольному теннису с роботом-тренажёром или тренером";
@@ -43,7 +49,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="ru">
-      <body className={montserrat.className}>{children}</body>
+      <body className={`${onest.variable} ${manrope.variable}`}>{children}</body>
     </html>
   );
 }

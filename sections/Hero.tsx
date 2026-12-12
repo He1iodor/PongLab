@@ -39,6 +39,8 @@ export default function Hero() {
     offset: ["start start", "end start"],
   });
   const imageY = useTransform(scrollYProgress, [0, 1], [0, 34]);
+  const robotX = useTransform(smoothPointerX, [-1, 1], [7, -7]);
+  const robotY = useTransform(scrollYProgress, [0, 1], [0, -18]);
 
   const handlePointerMove = (event: PointerEvent<HTMLElement>) => {
     if (prefersReducedMotion || event.pointerType !== "mouse") return;
@@ -121,6 +123,29 @@ export default function Hero() {
               />
             </motion.div>
             <div className="studio-hero__image-shade" aria-hidden="true" />
+            <div className="studio-hero__orbit-system" aria-hidden="true">
+              <div className="studio-hero__orbit-halo" />
+              <div className="studio-hero__orbit studio-hero__orbit--outer" />
+              <div className="studio-hero__orbit studio-hero__orbit--inner" />
+            </div>
+            <motion.div
+              className="studio-hero__robot-enter"
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 58, scale: 0.88, filter: "blur(10px)" }}
+              animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
+              transition={{ duration: prefersReducedMotion ? 0 : 1.2, ease: [0.16, 1, 0.3, 1], delay: prefersReducedMotion ? 0 : 0.28 }}
+              style={{ x: prefersReducedMotion ? 0 : robotX, y: prefersReducedMotion ? 0 : robotY }}
+            >
+              <div className="studio-hero__robot-float">
+                <Image
+                  src="/bot.png"
+                  alt="Робот-тренажёр PongLab"
+                  width={520}
+                  height={520}
+                  priority
+                  className="studio-hero__robot-image"
+                />
+              </div>
+            </motion.div>
             <div className="studio-hero__visual-topline" aria-hidden="true" />
             <figcaption className="studio-hero__visual-caption">
               <span className="studio-hero__visual-index">PL / 01</span>

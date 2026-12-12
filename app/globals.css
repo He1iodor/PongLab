@@ -36,7 +36,7 @@ body {
     radial-gradient(ellipse at 8% 62%, rgba(240, 238, 229, 0.035), transparent 30rem),
     var(--background);
   color: var(--text);
-  font-family: Montserrat, system-ui, sans-serif;
+  font-family: var(--font-onest), system-ui, sans-serif;
   cursor: url("/cursor.png") 6 6, auto;
 }
 
