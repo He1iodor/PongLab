@@ -58,7 +58,7 @@ export default function Hero() {
         ref={heroRef}
         onPointerMove={handlePointerMove}
         onPointerLeave={resetPointer}
-        className="landing-hero relative isolate flex min-h-[min(100svh,980px)] items-center overflow-hidden bg-[#080910] pb-14 pt-28 text-white sm:pt-32"
+        className="landing-hero relative isolate flex min-h-[min(100svh,980px)] items-center overflow-hidden bg-[#0b0b08] pb-14 pt-28 text-white sm:pt-32"
       >
         <div className="pointer-events-none absolute inset-0" aria-hidden="true">
           <FloatingParticles />
@@ -118,7 +118,7 @@ export default function Hero() {
               >
                 <Link
                   href="/booking"
-                  className="inline-flex min-h-14 items-center justify-center rounded-full bg-[#8b5cf6] px-6 text-sm font-bold text-white shadow-[0_12px_42px_rgba(115,72,225,.28)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#9d78ff] hover:shadow-[0_16px_50px_rgba(115,72,225,.42)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b99dff] sm:px-7"
+                  className="button-gold inline-flex min-h-14 items-center justify-center rounded-full px-6 text-sm font-bold transition duration-300 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f0df87] sm:px-7"
                 >
                   Записаться
                 </Link>
@@ -130,7 +130,7 @@ export default function Hero() {
                 initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ duration: prefersReducedMotion ? 0 : 0.6, delay: prefersReducedMotion ? 0 : 1.62 }}
-                className="inline-flex min-h-14 items-center justify-center rounded-full border border-white/15 bg-white/[0.045] px-6 text-sm font-semibold text-white/80 backdrop-blur-xl transition duration-300 hover:border-white/30 hover:bg-white/[0.09] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#b99dff] sm:px-7"
+                className="button-gold-outline inline-flex min-h-14 items-center justify-center rounded-full border px-6 text-sm font-semibold backdrop-blur-xl transition duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f0df87] sm:px-7"
               >
                 Узнать больше
               </motion.button>
