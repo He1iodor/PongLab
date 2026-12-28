@@ -126,7 +126,12 @@ function expiry(t: Ticket) {
     </p>
   );
 }
+function normalizeSearch(value: string) {
+  return value.trim().toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ");
+}
 export default function Support() {
+  const [query, setQuery] = useState("");
+  const [owner, setOwner] = useState("");
   const [clearing, lock] = useState(false);
   const [trash, setTrash] = useState(false);
   const [notice, notify] = useState("");
@@ -200,8 +205,26 @@ export default function Support() {
     }
   }
   const t = data?.tickets.find((x) => x.id === id);
+  const term = normalizeSearch(query);
+  const number = term.match(/^[№#] *([0-9]+)$/)?.[1];
+  const filtered = Boolean(term || owner || kind || channel || status || club);
+  function resetFilters() {
+    setQuery("");
+    setOwner("");
+    S("");
+    K("");
+    C("");
+    F("");
+  }
   const list = data?.tickets.filter(
     (x) =>
+      (!term ||
+        (number
+          ? String(x.ticket_number) === number
+          : String(x.ticket_number).includes(term) ||
+            normalizeSearch(x.source_display_name || "").includes(term) ||
+            normalizeSearch(x.preview || "").includes(term))) &&
+      (!owner || (owner === "mine" ? x.mine : !x.mine && !x.taken)) &&
       (!kind || kind === (x.guest ? "g" : "c")) &&
       (!channel || channel === x.source) &&
       (!status || x.status === status) &&
@@ -221,7 +244,7 @@ export default function Support() {
           {data?.boss &&
             data.snapshot &&
             data.tickets.length > 0 &&
-            list?.length === data.tickets.length && (
+            !filtered && (
               <button
                 disabled={clearing}
                 onClick={emptyTrash}
@@ -238,6 +261,29 @@ export default function Support() {
         </p>
       )}
       <div className="my-5 flex flex-wrap gap-2">
+        <input
+          type="search"
+          value={query}
+          maxLength={200}
+          className={field + " min-w-0 w-full sm:flex-1 sm:min-w-72"}
+          placeholder="Номер, имя или текст из списка"
+          aria-label="Поиск обращений"
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {!trash && (
+          <select
+            aria-label="Ответственный"
+            className={field}
+            value={owner}
+            onChange={(e) => setOwner(e.target.value)}
+          >
+            {options({
+              "": "Все обращения",
+              mine: "У меня",
+              free: "Без ответственного",
+            })}
+          </select>
+        )}
         <select
           aria-label="Клиент"
           className={field}
@@ -276,6 +322,11 @@ export default function Support() {
             </option>
           ))}
         </select>
+        {filtered && (
+          <button className="px-2 text-sm text-sky-300" onClick={resetFilters}>
+            Сбросить фильтры
+          </button>
+        )}
         {(data?.can_remove || trash) && (
           <button
             className={field + " ml-auto"}
@@ -283,10 +334,7 @@ export default function Support() {
               setTrash(!trash);
               set(undefined);
               select("");
-              S("");
-              K("");
-              C("");
-              F("");
+              resetFilters();
               notify("");
             }}
           >
@@ -297,7 +345,8 @@ export default function Support() {
       {error && <p role="alert">{error}</p>}
       <div className="grid gap-4 md:grid-cols-[340px_1fr]">
         <aside className="max-h-[36vh] space-y-2 overflow-auto md:max-h-[72vh]">
-          {list?.length === 0 && "Обращений нет"}
+          {list?.length === 0 &&
+            (filtered ? "По этим условиям ничего не найдено" : "Обращений нет")}
           {list?.map((x) => (
             <button
               key={x.id}
@@ -319,25 +368,39 @@ export default function Support() {
               <div className="truncate text-sm text-white/75">{x.preview}</div>
               <div className="mt-2 text-xs text-white/60">
                 {states[x.status]} · {date(x.last_message_at)}
+                {!trash &&
+                  (x.mine
+                    ? " · У меня"
+                    : !x.taken
+                      ? " · Без ответственного"
+                      : "")}
               </div>
               {expiry(x)}
             </button>
           ))}
         </aside>
         {t && data ? (
-          <Dialog
-            key={id}
-            t={t}
-            data={data}
-            refresh={(msg) => {
-              if (msg) {
-                notify(msg);
-                select("");
-                set(undefined);
-              }
-              R((x) => x + 1);
-            }}
-          />
+          <div className="min-w-0">
+            {!list?.some((x) => x.id === t.id) && (
+              <p role="status" className="mb-2 text-sm text-amber-200">
+                Открытое обращение №{t.ticket_number} не входит в
+                отфильтрованный список.
+              </p>
+            )}
+            <Dialog
+              key={id}
+              t={t}
+              data={data}
+              refresh={(msg) => {
+                if (msg) {
+                  notify(msg);
+                  select("");
+                  set(undefined);
+                }
+                R((x) => x + 1);
+              }}
+            />
+          </div>
         ) : (
           <p>{id && data ? "Обращение недоступно" : "Выберите обращение"}</p>
         )}
