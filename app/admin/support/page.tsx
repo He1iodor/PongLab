@@ -358,7 +358,7 @@ function Dialog({
               }
             >
               {m.sender === "system"
-                ? "Внутренняя запись"
+                ? "Внутренняя заметка"
                 : m.sender === "staff"
                   ? "Поддержка"
                   : "Входящее"}{" "}
@@ -386,7 +386,7 @@ function Dialog({
             }}
           />
           <fieldset
-            className="mt-2 flex flex-wrap gap-2"
+            className="mt-2 flex flex-wrap items-start gap-3"
             disabled={busy || !body.trim()}
           >
             {t.reply && (
@@ -399,12 +399,19 @@ function Dialog({
               </button>
             )}
             {t.manage && (
-              <button
-                className={field}
-                onClick={() => act("note", body.trim())}
-              >
-                Сохранить внутри клуба
-              </button>
+              <div className="flex flex-col gap-1">
+                <button
+                  type="button"
+                  className={field + " border-amber-300/40 text-amber-100"}
+                  aria-describedby="note-privacy"
+                  onClick={() => act("note", body.trim())}
+                >
+                  <span aria-hidden="true">🔒</span> Добавить внутреннюю заметку
+                </button>
+                <span id="note-privacy" className="text-center text-xs text-amber-100/80">
+                  Клиент не увидит эту запись
+                </span>
+              </div>
             )}
           </fieldset>
         </>
