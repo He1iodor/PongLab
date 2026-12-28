@@ -105,6 +105,52 @@ function options(obj: Record<string, string>) {
     </option>
   ));
 }
+function MaxSupport() {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function connect() {
+    if (busy) return;
+    setBusy(true);
+    setMessage("Проверяем подписку MAX…");
+    try {
+      const res = await fetch("/api/max/subscriptions", {
+        method: "POST",
+        cache: "no-store",
+        signal: AbortSignal.timeout(30000),
+      });
+      const result = await res.json();
+      if (res.status === 401 || res.status === 403) {
+        setMessage("Войдите на сайт как главный владелец и повторите попытку.");
+        return;
+      }
+      const events = result?.update_types;
+      if (!res.ok || result?.ok !== true || !Array.isArray(events) ||
+          !["bot_started", "bot_stopped", "message_created"].every((event) => events.includes(event))) {
+        setMessage(typeof result?.error === "string" ? result.error :
+          "MAX не подтвердил приём сообщений. Проверьте подписку.");
+        return;
+      }
+      setDone(true);
+      setMessage("Подписка MAX подтверждена. Отправьте боту тестовое сообщение.");
+    } catch {
+      setMessage("Не удалось проверить подписку. Повторите попытку.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-3">
+      <button type="button" className={field} disabled={busy} onClick={connect}>
+        {done ? "Проверить подписку MAX" : "Включить приём сообщений MAX"}
+      </button>
+      <span role="status" className="text-sm text-white/80">{message}</span>
+    </div>
+  );
+}
+
 export default function Support() {
   const [data, set] = useState<Data>(),
     [id, select] = useState(""),
@@ -153,6 +199,7 @@ export default function Support() {
       <h1 className="text-3xl font-semibold">
         Обращения · {list?.length ?? "…"}
       </h1>
+      {data?.boss && <MaxSupport />}
       <div className="my-5 flex flex-wrap gap-2">
         <select
           aria-label="Клиент"
