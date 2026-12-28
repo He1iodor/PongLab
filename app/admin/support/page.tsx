@@ -38,9 +38,12 @@ type Ticket = {
   mine: boolean;
   taken: boolean;
   last_message_at: string;
+  expires_at?: string;
+  days_left?: number;
 };
 type Data = {
   boss: boolean;
+  snapshot?: string;
   can_remove?: boolean;
   clubs: { id: string; name: string }[];
   tickets: Ticket[];
@@ -68,7 +71,7 @@ async function api<T>(
       res.status === 403
         ? "Нет доступа"
         : res.status === 409
-          ? cmd === "remove" || cmd === "restore"
+          ? cmd === "remove" || cmd === "restore" || cmd === "purge"
             ? "Обращение изменилось. Обновите страницу и проверьте переписку."
             : "Проверьте статус обращения и привязку аккаунта"
           : "Не удалось выполнить запрос. Повторите попытку.",
@@ -111,7 +114,19 @@ function options(obj: Record<string, string>) {
     </option>
   ));
 }
+function expiry(t: Ticket) {
+  if (!t.expires_at) return null;
+  return (
+    <p className="mt-2 text-xs text-amber-200">
+      {(t.days_left ?? 0) > 0
+        ? "До удаления: " + t.days_left + " дн."
+        : "Срок хранения истёк"}{" "}
+      · {date(t.expires_at)}
+    </p>
+  );
+}
 export default function Support() {
+  const [clearing, lock] = useState(false);
   const [trash, setTrash] = useState(false);
   const [notice, notify] = useState("");
   const [data, set] = useState<Data>(),
@@ -152,6 +167,38 @@ export default function Support() {
       clearInterval(timer);
     };
   }, [rev, trash]);
+  async function emptyTrash() {
+    if (
+      clearing ||
+      !trash ||
+      !data?.boss ||
+      !data.snapshot ||
+      !data.tickets.length
+    )
+      return;
+    if (
+      window.prompt(
+        "Будут безвозвратно удалены все обращения в корзине по всем клубам (" +
+          data.tickets.length +
+          "), включая переписку и заметки. Введите УДАЛИТЬ для подтверждения.",
+      ) !== "УДАЛИТЬ"
+    )
+      return;
+    lock(true);
+    try {
+      await api("empty_trash", data.tickets[0].id, data.snapshot);
+      select("");
+      set(undefined);
+      notify("Корзина очищена");
+      R((x) => x + 1);
+    } catch {
+      notify(
+        "Не удалось очистить корзину. Обновите страницу и проверьте её содержимое.",
+      );
+    } finally {
+      lock(false);
+    }
+  }
   const t = data?.tickets.find((x) => x.id === id);
   const list = data?.tickets.filter(
     (x) =>
@@ -165,6 +212,26 @@ export default function Support() {
       <h1 className="text-3xl font-semibold">
         {trash ? "Корзина" : "Обращения"} · {list?.length ?? "…"}
       </h1>
+      {trash && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <p className="text-sm text-white/70">
+            Через 30 дней после перемещения в корзину переписка и заметки
+            удаляются навсегда.
+          </p>
+          {data?.boss &&
+            data.snapshot &&
+            data.tickets.length > 0 &&
+            list?.length === data.tickets.length && (
+              <button
+                disabled={clearing}
+                onClick={emptyTrash}
+                className="rounded-lg border border-rose-400/40 px-3 py-2 text-sm text-rose-300"
+              >
+                Очистить корзину
+              </button>
+            )}
+        </div>
+      )}
       {notice && (
         <p role="status" className="mt-3 text-sm text-emerald-300">
           {notice}
@@ -253,6 +320,7 @@ export default function Support() {
               <div className="mt-2 text-xs text-white/60">
                 {states[x.status]} · {date(x.last_message_at)}
               </div>
+              {expiry(x)}
             </button>
           ))}
         </aside>
@@ -327,11 +395,13 @@ function Dialog({
       refresh(
         cmd === "remove"
           ? "Обращение №" + t.ticket_number + " в корзине"
-          : cmd === "restore"
-            ? "Обращение №" +
-              t.ticket_number +
-              " восстановлено в статусе «Закрыто»"
-            : "",
+          : cmd === "purge"
+            ? "Обращение №" + t.ticket_number + " удалено навсегда"
+            : cmd === "restore"
+              ? "Обращение №" +
+                t.ticket_number +
+                " восстановлено в статусе «Закрыто»"
+              : "",
       );
     } catch (e) {
       E((e as Error).message);
@@ -353,6 +423,7 @@ function Dialog({
             ? "Назначен сотрудник"
             : "Без ответственного"}
       </p>
+      {expiry(t)}
       {!t.deleted_at && (
         <fieldset disabled={busy} className="flex flex-wrap gap-2">
           {data.boss && (
@@ -481,13 +552,33 @@ function Dialog({
       {t.can_remove && (
         <div className="mt-5 border-t border-white/10 pt-3 text-right">
           {t.deleted_at ? (
-            <button
-              className={field}
-              disabled={busy}
-              onClick={() => act("restore", t.revision)}
-            >
-              Восстановить как закрытое
-            </button>
+            <div className="flex flex-wrap justify-end gap-3">
+              {data.boss && t.expires_at && (
+                <button
+                  className="rounded-lg px-3 py-2 text-sm text-rose-300"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      window.prompt(
+                        "Безвозвратно удалить обращение №" +
+                          t.ticket_number +
+                          " со всей перепиской и заметками? Для подтверждения введите номер обращения.",
+                      ) === String(t.ticket_number)
+                    )
+                      void act("purge", t.revision);
+                  }}
+                >
+                  Удалить навсегда
+                </button>
+              )}
+              <button
+                className={field}
+                disabled={busy || (t.days_left ?? 1) <= 0}
+                onClick={() => act("restore", t.revision)}
+              >
+                Восстановить как закрытое
+              </button>
+            </div>
           ) : (
             <button
               className="rounded-lg px-3 py-2 text-sm text-rose-300 hover:bg-rose-400/10"
