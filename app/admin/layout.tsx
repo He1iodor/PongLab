@@ -5,6 +5,7 @@ import Link from "next/link";
 
 type AdminAccessResponse = {
   success?: boolean;
+  support_enabled?: boolean;
   role?: "super_owner" | "club_owner" | "staff";
   is_super_owner?: boolean;
   platform_permissions?: string[];
@@ -123,7 +124,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           </Link>
         )}
 
-        {process.env.NEXT_PUBLIC_SUPPORT_ENABLED === "true" &&
+        {access?.support_enabled === true &&
           hasClubPermission("support.view") && (
             <Link
               className="rounded-lg border border-sky-400/40 px-3 py-2 text-xs text-sky-200"

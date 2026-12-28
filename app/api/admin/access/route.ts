@@ -221,6 +221,7 @@ export async function GET(request: NextRequest) {
 
     return json({
       success: true,
+      support_enabled: process.env.SUPPORT_ENABLED === "true",
       user_id: access.userId,
       role: access.role,
       is_super_owner: access.role === "super_owner",
