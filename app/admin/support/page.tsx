@@ -39,6 +39,8 @@ type Ticket = {
   mine: boolean;
   taken: boolean;
   last_message_at: string;
+  wait_minutes?: number | null;
+  overdue?: boolean | null;
   expires_at?: string;
   days_left?: number;
 };
@@ -114,6 +116,21 @@ function options(obj: Record<string, string>) {
       {n}
     </option>
   ));
+}
+function waitBadge(t: Ticket) {
+  if (t.wait_minutes == null || t.deleted_at) return null;
+  return (
+    <p
+      className={
+        t.overdue
+          ? "mt-2 text-sm font-semibold text-rose-300"
+          : "mt-2 text-sm text-amber-200"
+      }
+    >
+      {t.overdue ? "Просрочено" : "Ждёт ответа"} ·{" "}
+      {t.wait_minutes ? t.wait_minutes + " мин без ответа" : "меньше минуты"}
+    </p>
+  );
 }
 function expiry(t: Ticket) {
   if (!t.expires_at) return null;
@@ -207,8 +224,12 @@ export default function Support() {
   const t = data?.tickets.find((x) => x.id === id);
   const term = normalizeSearch(query);
   const number = term.match(/^[№#] *([0-9]+)$/)?.[1];
-  const filtered = Boolean(term || owner || kind || channel || status || club);
+  const [queue, setQueue] = useState("");
+  const filtered = Boolean(
+    queue || term || owner || kind || channel || status || club,
+  );
   function resetFilters() {
+    setQueue("");
     setQuery("");
     setOwner("");
     S("");
@@ -216,7 +237,7 @@ export default function Support() {
     C("");
     F("");
   }
-  const list = data?.tickets.filter(
+  const matches = data?.tickets.filter(
     (x) =>
       (!term ||
         (number
@@ -230,11 +251,47 @@ export default function Support() {
       (!status || x.status === status) &&
       (!club || club === (x.studio_id || "none")),
   );
+  const waiting = matches
+    ?.filter((x) => x.wait_minutes != null)
+    .sort((a, b) => (b.wait_minutes ?? 0) - (a.wait_minutes ?? 0));
+  const overdue = waiting?.filter((x) => x.overdue);
+  const list =
+    queue === "late" ? overdue : queue === "waiting" ? waiting : matches;
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 text-white">
       <h1 className="text-3xl font-semibold">
         {trash ? "Корзина" : "Обращения"} · {list?.length ?? "…"}
       </h1>
+      {!trash && data && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {(
+            [
+              ["waiting", "Ждут ответа", waiting?.length],
+              ["late", "Просрочено · от 15 мин", overdue?.length],
+            ] as const
+          ).map(([key, title, total]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={queue === key}
+              className={
+                "rounded-xl border px-3 py-2 text-sm " +
+                (queue === key
+                  ? "border-white bg-white/10 "
+                  : "border-white/15 ") +
+                (total
+                  ? key === "late"
+                    ? "text-rose-300"
+                    : "text-amber-200"
+                  : "text-white/60")
+              }
+              onClick={() => setQueue(queue === key ? "" : key)}
+            >
+              {title} · {total}
+            </button>
+          ))}
+        </div>
+      )}
       {trash && (
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <p className="text-sm text-white/70">
@@ -375,6 +432,7 @@ export default function Support() {
                       ? " · Без ответственного"
                       : "")}
               </div>
+              {waitBadge(x)}
               {expiry(x)}
             </button>
           ))}
@@ -485,6 +543,7 @@ function Dialog({
             ? "Назначен сотрудник"
             : "Без ответственного"}
       </p>
+      {waitBadge(t)}
       {expiry(t)}
       {!t.deleted_at && (
         <fieldset disabled={busy} className="flex flex-wrap gap-2">
