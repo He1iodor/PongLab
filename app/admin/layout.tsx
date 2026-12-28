@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
@@ -16,13 +15,8 @@ type AdminAccessResponse = {
   }>;
 };
 
-export default function AdminLayout({
-  children,
-}: {
-  children: ReactNode;
-}) {
-  const [access, setAccess] =
-    useState<AdminAccessResponse | null>(null);
+export default function AdminLayout({ children }: { children: ReactNode }) {
+  const [access, setAccess] = useState<AdminAccessResponse | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,8 +39,7 @@ export default function AdminLayout({
           return;
         }
 
-        const data =
-          (await response.json()) as AdminAccessResponse;
+        const data = (await response.json()) as AdminAccessResponse;
 
         if (
           !data.success ||
@@ -77,12 +70,9 @@ export default function AdminLayout({
   }, []);
 
   const isSuperOwner =
-    access?.role === "super_owner" ||
-    access?.is_super_owner === true;
+    access?.role === "super_owner" || access?.is_super_owner === true;
 
-  const platformPermissions = new Set(
-    access?.platform_permissions ?? [],
-  );
+  const platformPermissions = new Set(access?.platform_permissions ?? []);
 
   const hasClubPermission = (permission: string) => {
     if (isSuperOwner) {
@@ -90,20 +80,16 @@ export default function AdminLayout({
     }
 
     return (
-      access?.clubs?.some((club) =>
-        club.permissions.includes(permission),
-      ) ?? false
+      access?.clubs?.some((club) => club.permissions.includes(permission)) ??
+      false
     );
   };
 
-  const canSeePasses =
-    platformPermissions.has("passes.plans.manage");
+  const canSeePasses = platformPermissions.has("passes.plans.manage");
 
-  const canSeeServices =
-    hasClubPermission("services.view");
+  const canSeeServices = hasClubPermission("services.view");
 
-  const canSeeStaff =
-    hasClubPermission("staff.manage");
+  const canSeeStaff = hasClubPermission("staff.manage");
 
   const canSeeDiscounts =
     platformPermissions.has("discounts.network.manage") &&
@@ -137,6 +123,15 @@ export default function AdminLayout({
           </Link>
         )}
 
+        {process.env.NEXT_PUBLIC_SUPPORT_ENABLED === "true" &&
+          hasClubPermission("support.view") && (
+            <Link
+              className="rounded-lg border border-sky-400/40 px-3 py-2 text-xs text-sky-200"
+              href="/admin/support"
+            >
+              Обращения
+            </Link>
+          )}
         {canSeeStaff && (
           <Link
             href="/admin/staff"

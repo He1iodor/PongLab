@@ -1,4 +1,3 @@
-
 import { NextRequest, NextResponse } from "next/server";
 import { requireOwner } from "@/app/lib/owner-auth";
 import { maxApiRequest, MaxApiError } from "@/lib/max/api";
@@ -7,7 +6,10 @@ import { isTrustedOrigin } from "@/lib/security/origin";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const UPDATE_TYPES = ["bot_started", "bot_stopped"] as const;
+const UPDATE_TYPES =
+  process.env.SUPPORT_ENABLED === "true"
+    ? ["bot_started", "bot_stopped", "message_created"]
+    : ["bot_started", "bot_stopped"];
 
 type MaxSubscription = {
   url?: unknown;
@@ -87,9 +89,7 @@ function isConfiguredWebhookUrl(
   return getDisplayWebhookUrl(value) === configuredWebhookUrl;
 }
 
-function hasRequiredUpdateTypes(
-  subscription: MaxSubscription,
-): boolean {
+function hasRequiredUpdateTypes(subscription: MaxSubscription): boolean {
   const updateTypes = subscription.update_types;
 
   if (!Array.isArray(updateTypes)) {
@@ -97,14 +97,10 @@ function hasRequiredUpdateTypes(
   }
 
   const updateTypeSet = new Set(
-    updateTypes.filter(
-      (value): value is string => typeof value === "string",
-    ),
+    updateTypes.filter((value): value is string => typeof value === "string"),
   );
 
-  return UPDATE_TYPES.every((requiredType) =>
-    updateTypeSet.has(requiredType),
-  );
+  return UPDATE_TYPES.every((requiredType) => updateTypeSet.has(requiredType));
 }
 
 function maxApiFailure(result: unknown) {
@@ -112,12 +108,12 @@ function maxApiFailure(result: unknown) {
 
   return {
     success: false,
-    code: typeof result.code === "string"
-      ? result.code.slice(0, 100)
-      : undefined,
-    message: typeof result.message === "string"
-      ? result.message.slice(0, 300)
-      : undefined,
+    code:
+      typeof result.code === "string" ? result.code.slice(0, 100) : undefined,
+    message:
+      typeof result.message === "string"
+        ? result.message.slice(0, 300)
+        : undefined,
   };
 }
 
@@ -173,10 +169,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     logApiError(error);
 
-    return json(
-      { ok: false, error: "Не удалось получить подписки MAX." },
-      502,
-    );
+    return json({ ok: false, error: "Не удалось получить подписки MAX." }, 502);
   }
 }
 
@@ -207,7 +200,8 @@ export async function POST(request: NextRequest) {
     return json(
       {
         ok: false,
-        error: "PONGLAB_APP_URL отсутствует или имеет недопустимый формат HTTPS URL.",
+        error:
+          "PONGLAB_APP_URL отсутствует или имеет недопустимый формат HTTPS URL.",
       },
       503,
     );
@@ -218,26 +212,27 @@ export async function POST(request: NextRequest) {
     const currentSubscriptions = await getSubscriptions();
 
     // 2. Проверяем, зарегистрирован ли уже новый адрес.
-    const currentWebhookSubscriptions = currentSubscriptions.filter(
-      (item) => isConfiguredWebhookUrl(item.url, webhookUrl),
+    const currentWebhookSubscriptions = currentSubscriptions.filter((item) =>
+      isConfiguredWebhookUrl(item.url, webhookUrl),
     );
 
-    const existingCurrentSubscription =
-      currentWebhookSubscriptions.find(hasRequiredUpdateTypes);
+    const existingCurrentSubscription = currentWebhookSubscriptions.find(
+      hasRequiredUpdateTypes,
+    );
 
-    if (
-      currentWebhookSubscriptions.length > 0 &&
-      !existingCurrentSubscription
-    ) {
-      return json(
-        {
-          ok: false,
-          error:
-            "Новая подписка MAX уже существует, но список событий отличается от требуемого. Требуется отдельная проверка.",
-          url: webhookUrl,
-        },
-        409,
-      );
+    const types = new Set<string>(UPDATE_TYPES);
+    for (const sub of currentWebhookSubscriptions) {
+      if (
+        sub.url !== webhookUrl ||
+        !Array.isArray(sub.update_types) ||
+        !sub.update_types.length
+      )
+        return json(
+          { ok: false, error: "Проверьте адрес и список событий MAX вручную." },
+          409,
+        );
+      for (const type of sub.update_types)
+        if (typeof type === "string") types.add(type);
     }
 
     let registrationCreated = false;
@@ -248,7 +243,7 @@ export async function POST(request: NextRequest) {
         method: "POST",
         body: JSON.stringify({
           url: webhookUrl,
-          update_types: [...UPDATE_TYPES],
+          update_types: [...types],
           secret,
         }),
       });
@@ -285,8 +280,7 @@ export async function POST(request: NextRequest) {
       return json(
         {
           ok: false,
-          error:
-            "MAX не подтвердил наличие новой подписки после регистрации.",
+          error: "MAX не подтвердил наличие новой подписки после регистрации.",
           url: webhookUrl,
         },
         502,
@@ -300,7 +294,7 @@ export async function POST(request: NextRequest) {
         ? "Новая подписка MAX зарегистрирована и проверена."
         : "Подписка MAX уже была зарегистрирована и проверена.",
       url: webhookUrl,
-      update_types: [...UPDATE_TYPES],
+      update_types: [...types],
     });
   } catch (error) {
     logApiError(error);

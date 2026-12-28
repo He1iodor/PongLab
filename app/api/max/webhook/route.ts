@@ -1,3 +1,4 @@
+import { receive } from "@/lib/support/incoming";
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -58,9 +59,7 @@ function verifyWebhookSecret(request: NextRequest): boolean {
 }
 
 function positiveSafeInteger(value: unknown): number | null {
-  return typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value > 0
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : null;
 }
@@ -123,7 +122,12 @@ export async function POST(request: NextRequest) {
       return json({ error: "Rate limit exceeded" }, 429);
     }
 
-    const user = isRecord(update.user) ? update.user as MaxUser : undefined;
+    if (
+      process.env.SUPPORT_ENABLED === "true" &&
+      (await receive("max", update, config))
+    )
+      return json({ ok: true });
+    const user = isRecord(update.user) ? (update.user as MaxUser) : undefined;
     const maxUserId = positiveSafeInteger(user?.user_id);
     const chatId = positiveSafeInteger(update.chat_id);
 
@@ -145,13 +149,12 @@ export async function POST(request: NextRequest) {
 
     const payloadText =
       typeof update.payload === "string" ? update.payload : "";
-    const codeHash = payloadText.length > 0
-      ? createHash("sha256").update(payloadText).digest("hex")
-      : null;
+    const codeHash =
+      payloadText.length > 0
+        ? createHash("sha256").update(payloadText).digest("hex")
+        : null;
 
-    const eventKey = createHash("sha256")
-      .update(rawBody, "utf8")
-      .digest("hex");
+    const eventKey = createHash("sha256").update(rawBody, "utf8").digest("hex");
 
     const response = await fetch(
       `${config.url}/rest/v1/rpc/process_max_update`,

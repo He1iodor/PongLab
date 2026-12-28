@@ -1,0 +1,414 @@
+"use client";
+import { useEffect, useState, useRef } from "react";
+const states: Record<string, string> = {
+  new: "Новое",
+  in_progress: "В работе",
+  waiting_customer: "Ждём клиента",
+  resolved: "Решено",
+  closed: "Закрыто",
+};
+const topics: Record<string, string> = {
+  access: "Доступ",
+  booking: "Бронь",
+  payment: "Оплата",
+  technical: "Оборудование",
+  other: "Другое",
+};
+const delivery: Record<string, string> = {
+  sent: "Отправлено",
+  pending: "В очереди",
+  processing: "Отправка",
+  dead: "Не отправлено",
+};
+type Ticket = {
+  id: string;
+  ticket_number: number;
+  source: string;
+  guest: boolean;
+  source_display_name: string;
+  preview: string;
+  status: string;
+  topic: string;
+  studio_id: string | null;
+  manage: boolean;
+  reply: boolean;
+  mine: boolean;
+  taken: boolean;
+  last_message_at: string;
+};
+type Data = {
+  boss: boolean;
+  clubs: { id: string; name: string }[];
+  tickets: Ticket[];
+};
+type Message = {
+  id: string;
+  body: string;
+  at: string;
+  sender: string;
+  delivery: string;
+};
+async function api<T>(
+  cmd: string,
+  id?: string,
+  val?: string,
+  key?: string,
+): Promise<T> {
+  const res = await fetch("/api/admin/support", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cmd, id, val, key }),
+  });
+  if (!res.ok)
+    throw Error(
+      res.status === 403
+        ? "Нет доступа"
+        : res.status === 409
+          ? "Проверьте статус обращения и привязку аккаунта"
+          : "Не удалось выполнить запрос. Повторите попытку.",
+    );
+  return res.json();
+}
+const field =
+  "rounded-xl border border-white/15 bg-[#161931] px-3 py-2 text-sm text-white disabled:opacity-40";
+const date = (v: string) =>
+  new Date(v).toLocaleString("ru-RU", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+function tag(t: Ticket) {
+  return (
+    <span className="flex flex-wrap gap-2 text-xs">
+      <b
+        className={t.source === "telegram" ? "text-sky-300" : "text-violet-300"}
+      >
+        {t.source === "telegram" ? "Telegram" : "MAX"}
+      </b>
+      <b
+        className={
+          t.guest
+            ? "rounded bg-amber-400/15 px-2 text-amber-300"
+            : "text-emerald-300"
+        }
+      >
+        {t.guest ? "Гость · нет привязки" : "Клиент"}
+      </b>
+    </span>
+  );
+}
+function options(obj: Record<string, string>) {
+  return Object.entries(obj).map(([v, n]) => (
+    <option key={v} value={v}>
+      {n}
+    </option>
+  ));
+}
+export default function Support() {
+  const [data, set] = useState<Data>(),
+    [id, select] = useState(""),
+    [kind, K] = useState(""),
+    [channel, C] = useState(""),
+    [status, S] = useState(""),
+    [club, F] = useState(""),
+    [error, E] = useState(""),
+    [rev, R] = useState(0);
+  useEffect(() => {
+    select(new URLSearchParams(location.search).get("id") || "");
+  }, []);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const d = await api<Data>("list");
+        if (active) {
+          set(d);
+          E("");
+        }
+      } catch (e) {
+        if (active) {
+          set(undefined);
+          E((e as Error).message);
+        }
+      }
+    }
+    void load();
+    const timer = setInterval(load, 10000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [rev]);
+  const t = data?.tickets.find((x) => x.id === id);
+  const list = data?.tickets.filter(
+    (x) =>
+      (!kind || kind === (x.guest ? "g" : "c")) &&
+      (!channel || channel === x.source) &&
+      (!status || x.status === status) &&
+      (!club || club === (x.studio_id || "none")),
+  );
+  return (
+    <main className="mx-auto max-w-6xl px-4 py-6 text-white">
+      <h1 className="text-3xl font-semibold">
+        Обращения · {list?.length ?? "…"}
+      </h1>
+      <div className="my-5 flex flex-wrap gap-2">
+        <select
+          aria-label="Клиент"
+          className={field}
+          value={kind}
+          onChange={(e) => K(e.target.value)}
+        >
+          {options({ "": "Все отправители", g: "Гости", c: "Клиенты" })}
+        </select>
+        <select
+          aria-label="Канал"
+          className={field}
+          value={channel}
+          onChange={(e) => C(e.target.value)}
+        >
+          {options({ "": "Все каналы", telegram: "Telegram", max: "MAX" })}
+        </select>
+        <select
+          aria-label="Статус"
+          className={field}
+          value={status}
+          onChange={(e) => S(e.target.value)}
+        >
+          {options({ "": "Все статусы", ...states })}
+        </select>
+        <select
+          aria-label="Клуб"
+          className={field}
+          value={club}
+          onChange={(e) => F(e.target.value)}
+        >
+          <option value="">Все клубы</option>
+          {data?.boss && <option value="none">Без клуба</option>}
+          {data?.clubs.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div className="grid gap-4 md:grid-cols-[340px_1fr]">
+        <aside className="max-h-[36vh] space-y-2 overflow-auto md:max-h-[72vh]">
+          {list?.length === 0 && "Обращений нет"}
+          {list?.map((x) => (
+            <button
+              key={x.id}
+              onClick={() => select(x.id)}
+              className={
+                "block w-full rounded-2xl border p-4 text-left " +
+                (id === x.id
+                  ? "border-sky-400 bg-sky-400/10"
+                  : "border-white/10 bg-white/5")
+              }
+            >
+              {tag(x)}
+              <div className="my-2 truncate font-medium">
+                №{x.ticket_number} · {x.source_display_name || "Без имени"}
+              </div>
+              <div className="truncate text-sm text-white/75">{x.preview}</div>
+              <div className="mt-2 text-xs text-white/60">
+                {states[x.status]} · {date(x.last_message_at)}
+              </div>
+            </button>
+          ))}
+        </aside>
+        {t && data ? (
+          <Dialog key={id} t={t} data={data} refresh={() => R((x) => x + 1)} />
+        ) : (
+          <p>{id && data ? "Обращение недоступно" : "Выберите обращение"}</p>
+        )}
+      </div>
+    </main>
+  );
+}
+function Dialog({
+  t,
+  data,
+  refresh,
+}: {
+  t: Ticket;
+  data: Data;
+  refresh: () => void;
+}) {
+  const [messages, M] = useState<Message[]>([]),
+    [body, B] = useState(""),
+    [error, E] = useState(""),
+    [busy, P] = useState(false),
+    [rev, R] = useState(0);
+  const key = useRef("");
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const m = await api<Message[]>("history", t.id);
+        if (active) M(m);
+      } catch (e) {
+        if (active) {
+          M([]);
+          E((e as Error).message);
+        }
+      }
+    }
+    void load();
+    const timer = setInterval(load, 7000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [t.id, rev]);
+  async function act(cmd: string, val?: string) {
+    if (busy) return;
+    P(true);
+    E("");
+    try {
+      if (cmd === "reply" && !key.current) key.current = crypto.randomUUID();
+      await api(cmd, t.id, val, cmd === "reply" ? key.current : undefined);
+      if (cmd === "reply" || cmd === "note") {
+        B("");
+        key.current = "";
+      }
+      R((x) => x + 1);
+      refresh();
+    } catch (e) {
+      E((e as Error).message);
+    } finally {
+      P(false);
+    }
+  }
+  return (
+    <section className="min-w-0 rounded-2xl border border-white/10 bg-white/5 p-4">
+      {tag(t)}
+      <h2 className="my-3 break-words text-xl">
+        №{t.ticket_number} · {t.source_display_name || "Без имени"}
+      </h2>
+      <p className="mb-3 text-sm text-white/70">
+        {data.clubs.find((c) => c.id === t.studio_id)?.name || "Без клуба"} ·{" "}
+        {t.mine
+          ? "У меня"
+          : t.taken
+            ? "Назначен сотрудник"
+            : "Без ответственного"}
+      </p>
+      <fieldset disabled={busy} className="flex flex-wrap gap-2">
+        {data.boss && (
+          <select
+            aria-label="Назначить клуб"
+            className={field}
+            value={t.studio_id || ""}
+            onChange={(e) => act("route", e.target.value)}
+          >
+            <option value="" disabled>
+              Назначить клуб
+            </option>
+            {data.clubs.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        )}
+        <select
+          aria-label="Сменить статус"
+          disabled={!t.manage}
+          value={t.status}
+          className={field}
+          onChange={(e) => act("status", e.target.value)}
+        >
+          {options(states)}
+        </select>
+        <select
+          aria-label="Тема"
+          disabled={!t.manage}
+          value={t.topic}
+          className={field}
+          onChange={(e) => act("topic", e.target.value)}
+        >
+          {options(topics)}
+        </select>
+        {t.manage && !t.mine && (!t.taken || data.boss) && (
+          <button className={field} onClick={() => act("take")}>
+            Взять в работу
+          </button>
+        )}
+      </fieldset>
+      <div className="my-4 max-h-[45vh] overflow-auto space-y-3">
+        {messages.map((m) => (
+          <div
+            key={m.id}
+            className={
+              "w-fit max-w-[90%] rounded-xl p-3 " +
+              (m.sender === "staff"
+                ? "ml-auto bg-violet-600/30"
+                : m.sender === "system"
+                  ? "bg-amber-500/15"
+                  : "bg-white/10")
+            }
+          >
+            <p className="whitespace-pre-wrap break-words">{m.body}</p>
+            <small
+              className={
+                m.delivery === "dead" ? "text-red-300" : "text-white/65"
+              }
+            >
+              {m.sender === "system"
+                ? "Внутренняя запись"
+                : m.sender === "staff"
+                  ? "Поддержка"
+                  : "Входящее"}{" "}
+              · {date(m.at)} {delivery[m.delivery]}
+            </small>
+          </div>
+        ))}
+      </div>
+      {error && (
+        <p role="alert" className="text-red-300">
+          {error}
+        </p>
+      )}
+      {(t.reply || t.manage) && (
+        <>
+          <textarea
+            disabled={busy}
+            maxLength={4000}
+            className={field + " w-full"}
+            placeholder="Текст сообщения"
+            value={body}
+            onChange={(e) => {
+              B(e.target.value);
+              key.current = "";
+            }}
+          />
+          <fieldset
+            className="mt-2 flex flex-wrap gap-2"
+            disabled={busy || !body.trim()}
+          >
+            {t.reply && (
+              <button
+                disabled={["resolved", "closed"].includes(t.status)}
+                className="rounded-xl bg-violet-600 px-4 py-2 disabled:opacity-40"
+                onClick={() => act("reply", body.trim())}
+              >
+                Ответить в {t.source === "max" ? "MAX" : "Telegram"}
+              </button>
+            )}
+            {t.manage && (
+              <button
+                className={field}
+                onClick={() => act("note", body.trim())}
+              >
+                Сохранить внутри клуба
+              </button>
+            )}
+          </fieldset>
+        </>
+      )}
+    </section>
+  );
+}

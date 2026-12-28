@@ -1,3 +1,4 @@
+import { receive } from "@/lib/support/incoming";
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -46,9 +47,7 @@ function json(body: unknown, status = 200) {
 
 function verifyWebhookSecret(request: NextRequest): boolean {
   const expected = process.env.TELEGRAM_WEBHOOK_SECRET;
-  const provided = request.headers.get(
-    "x-telegram-bot-api-secret-token",
-  );
+  const provided = request.headers.get("x-telegram-bot-api-secret-token");
 
   if (!expected || !provided) return false;
 
@@ -63,11 +62,7 @@ function verifyWebhookSecret(request: NextRequest): boolean {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(
-    value &&
-    typeof value === "object" &&
-    !Array.isArray(value),
-  );
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
 
 function getStartCode(message: TelegramMessage | undefined): {
@@ -96,10 +91,7 @@ function getStartCode(message: TelegramMessage | undefined): {
   const chat = message.chat;
   const from = message.from;
 
-  if (
-    chat.type !== "private" ||
-    from.is_bot === true
-  ) {
+  if (chat.type !== "private" || from.is_bot === true) {
     return empty;
   }
 
@@ -130,9 +122,7 @@ function getStartCode(message: TelegramMessage | undefined): {
     telegramUserId,
     chatId,
     username:
-      typeof from.username === "string"
-        ? from.username.slice(0, 64)
-        : null,
+      typeof from.username === "string" ? from.username.slice(0, 64) : null,
     firstName:
       typeof from.first_name === "string"
         ? from.first_name.slice(0, 128)
@@ -148,10 +138,7 @@ export async function POST(request: NextRequest) {
   const config = getConfig();
 
   if (!config) {
-    return json(
-      { error: "Service temporarily unavailable" },
-      503,
-    );
+    return json({ error: "Service temporarily unavailable" }, 503);
   }
 
   try {
@@ -193,18 +180,18 @@ export async function POST(request: NextRequest) {
     });
 
     if (!limit.allowed) {
-      return json(
-        { error: "Rate limit exceeded" },
-        429,
-      );
+      return json({ error: "Rate limit exceeded" }, 429);
     }
 
+    if (
+      process.env.SUPPORT_ENABLED === "true" &&
+      (await receive("telegram", update, config))
+    )
+      return json({ ok: true });
     const link = getStartCode(update.message);
 
     const codeHash = link.code
-      ? createHash("sha256")
-          .update(link.code)
-          .digest("hex")
+      ? createHash("sha256").update(link.code).digest("hex")
       : null;
 
     const response = await fetch(
@@ -231,15 +218,9 @@ export async function POST(request: NextRequest) {
     );
 
     if (!response.ok) {
-      console.error(
-        "Telegram update processing RPC failed:",
-        response.status,
-      );
+      console.error("Telegram update processing RPC failed:", response.status);
 
-      return json(
-        { error: "Update processing failed" },
-        503,
-      );
+      return json({ error: "Update processing failed" }, 503);
     }
 
     const result: unknown = await response.json();
@@ -254,9 +235,6 @@ export async function POST(request: NextRequest) {
       error instanceof Error ? error.message : "Unknown error",
     );
 
-    return json(
-      { error: "Webhook processing failed" },
-      503,
-    );
+    return json({ error: "Webhook processing failed" }, 503);
   }
 }
