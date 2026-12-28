@@ -1,5 +1,6 @@
 
 "use client";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Script from "next/script";
@@ -197,20 +198,7 @@ export default function MiniAppClient() {
   useEffect(() => {
     if (status !== "ready") return;
 
-    void loadUnreadCount();
-
-    const timer = window.setInterval(
-      () => void loadUnreadCount(),
-      3000,
-    );
-
-    const refreshOnFocus = () => void loadUnreadCount();
-    window.addEventListener("focus", refreshOnFocus);
-
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", refreshOnFocus);
-    };
+    return pollWhileVisible(loadUnreadCount, 3000, true);
   }, [status, loadUnreadCount]);
 
   const initializeTelegram = useCallback(() => {

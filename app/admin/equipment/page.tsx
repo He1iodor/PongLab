@@ -1,5 +1,6 @@
 
 "use client";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -187,13 +188,12 @@ export default function AdminEquipmentPage() {
   }, []);
 
   useEffect(() => {
-    void load();
-
-    const timer = window.setInterval(() => {
-      void load({ silent: true });
+    let first = true;
+    return pollWhileVisible(() => {
+      const silent = !first;
+      first = false;
+      return load({ silent });
     }, 5000);
-
-    return () => window.clearInterval(timer);
   }, [load]);
 
   async function createDevice(

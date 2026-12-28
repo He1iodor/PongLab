@@ -1,5 +1,6 @@
 
 "use client";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Clock3, RefreshCw, Sparkles } from "lucide-react";
@@ -78,14 +79,7 @@ export default function BookingExtensionOffers() {
   }, []);
 
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), 15000);
-    const onFocus = () => void load();
-    window.addEventListener("focus", onFocus);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
-    };
+    return pollWhileVisible(load, 15000, true);
   }, [load]);
 
   const pay = async (offer: Offer) => {

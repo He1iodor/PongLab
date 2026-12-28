@@ -1,4 +1,5 @@
 "use client";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 import { useEffect, useState, useRef } from "react";
 const states: Record<string, string> = {
   new: "Новое",
@@ -160,11 +161,10 @@ export default function Support() {
         }
       }
     }
-    void load();
-    const timer = setInterval(load, 10000);
+    const stop = pollWhileVisible(load, 10000);
     return () => {
       active = false;
-      clearInterval(timer);
+      stop();
     };
   }, [rev, trash]);
   async function emptyTrash() {
@@ -373,11 +373,10 @@ function Dialog({
         }
       }
     }
-    void load();
-    const timer = setInterval(load, 7000);
+    const stop = pollWhileVisible(load, 7000);
     return () => {
       active = false;
-      clearInterval(timer);
+      stop();
     };
   }, [t.id, rev]);
   async function act(cmd: string, val?: string) {
