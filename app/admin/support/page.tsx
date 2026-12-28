@@ -23,6 +23,9 @@ const delivery: Record<string, string> = {
 type Ticket = {
   id: string;
   ticket_number: number;
+  can_remove?: boolean;
+  revision: string;
+  deleted_at?: string | null;
   source: string;
   guest: boolean;
   source_display_name: string;
@@ -38,6 +41,7 @@ type Ticket = {
 };
 type Data = {
   boss: boolean;
+  can_remove?: boolean;
   clubs: { id: string; name: string }[];
   tickets: Ticket[];
 };
@@ -64,7 +68,9 @@ async function api<T>(
       res.status === 403
         ? "Нет доступа"
         : res.status === 409
-          ? "Проверьте статус обращения и привязку аккаунта"
+          ? cmd === "remove" || cmd === "restore"
+            ? "Обращение изменилось. Обновите страницу и проверьте переписку."
+            : "Проверьте статус обращения и привязку аккаунта"
           : "Не удалось выполнить запрос. Повторите попытку.",
     );
   return res.json();
@@ -105,53 +111,9 @@ function options(obj: Record<string, string>) {
     </option>
   ));
 }
-function MaxSupport() {
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  const [message, setMessage] = useState("");
-
-  async function connect() {
-    if (busy) return;
-    setBusy(true);
-    setMessage("Проверяем подписку MAX…");
-    try {
-      const res = await fetch("/api/max/subscriptions", {
-        method: "POST",
-        cache: "no-store",
-        signal: AbortSignal.timeout(30000),
-      });
-      const result = await res.json();
-      if (res.status === 401 || res.status === 403) {
-        setMessage("Войдите на сайт как главный владелец и повторите попытку.");
-        return;
-      }
-      const events = result?.update_types;
-      if (!res.ok || result?.ok !== true || !Array.isArray(events) ||
-          !["bot_started", "bot_stopped", "message_created"].every((event) => events.includes(event))) {
-        setMessage(typeof result?.error === "string" ? result.error :
-          "MAX не подтвердил приём сообщений. Проверьте подписку.");
-        return;
-      }
-      setDone(true);
-      setMessage("Подписка MAX подтверждена. Отправьте боту тестовое сообщение.");
-    } catch {
-      setMessage("Не удалось проверить подписку. Повторите попытку.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="mt-4 flex flex-wrap items-center gap-3">
-      <button type="button" className={field} disabled={busy} onClick={connect}>
-        {done ? "Проверить подписку MAX" : "Включить приём сообщений MAX"}
-      </button>
-      <span role="status" className="text-sm text-white/80">{message}</span>
-    </div>
-  );
-}
-
 export default function Support() {
+  const [trash, setTrash] = useState(false);
+  const [notice, notify] = useState("");
   const [data, set] = useState<Data>(),
     [id, select] = useState(""),
     [kind, K] = useState(""),
@@ -167,7 +129,11 @@ export default function Support() {
     let active = true;
     async function load() {
       try {
-        const d = await api<Data>("list");
+        const d = await api<Data>(
+          "list",
+          undefined,
+          trash ? "trash" : undefined,
+        );
         if (active) {
           set(d);
           E("");
@@ -185,7 +151,7 @@ export default function Support() {
       active = false;
       clearInterval(timer);
     };
-  }, [rev]);
+  }, [rev, trash]);
   const t = data?.tickets.find((x) => x.id === id);
   const list = data?.tickets.filter(
     (x) =>
@@ -197,9 +163,13 @@ export default function Support() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 text-white">
       <h1 className="text-3xl font-semibold">
-        Обращения · {list?.length ?? "…"}
+        {trash ? "Корзина" : "Обращения"} · {list?.length ?? "…"}
       </h1>
-      {data?.boss && <MaxSupport />}
+      {notice && (
+        <p role="status" className="mt-3 text-sm text-emerald-300">
+          {notice}
+        </p>
+      )}
       <div className="my-5 flex flex-wrap gap-2">
         <select
           aria-label="Клиент"
@@ -239,6 +209,23 @@ export default function Support() {
             </option>
           ))}
         </select>
+        {(data?.can_remove || trash) && (
+          <button
+            className={field + " ml-auto"}
+            onClick={() => {
+              setTrash(!trash);
+              set(undefined);
+              select("");
+              S("");
+              K("");
+              C("");
+              F("");
+              notify("");
+            }}
+          >
+            {trash ? "К обращениям" : "Корзина"}
+          </button>
+        )}
       </div>
       {error && <p role="alert">{error}</p>}
       <div className="grid gap-4 md:grid-cols-[340px_1fr]">
@@ -247,7 +234,10 @@ export default function Support() {
           {list?.map((x) => (
             <button
               key={x.id}
-              onClick={() => select(x.id)}
+              onClick={() => {
+                select(x.id);
+                notify("");
+              }}
               className={
                 "block w-full rounded-2xl border p-4 text-left " +
                 (id === x.id
@@ -267,7 +257,19 @@ export default function Support() {
           ))}
         </aside>
         {t && data ? (
-          <Dialog key={id} t={t} data={data} refresh={() => R((x) => x + 1)} />
+          <Dialog
+            key={id}
+            t={t}
+            data={data}
+            refresh={(msg) => {
+              if (msg) {
+                notify(msg);
+                select("");
+                set(undefined);
+              }
+              R((x) => x + 1);
+            }}
+          />
         ) : (
           <p>{id && data ? "Обращение недоступно" : "Выберите обращение"}</p>
         )}
@@ -282,7 +284,7 @@ function Dialog({
 }: {
   t: Ticket;
   data: Data;
-  refresh: () => void;
+  refresh: (msg?: string) => void;
 }) {
   const [messages, M] = useState<Message[]>([]),
     [body, B] = useState(""),
@@ -322,7 +324,15 @@ function Dialog({
         key.current = "";
       }
       R((x) => x + 1);
-      refresh();
+      refresh(
+        cmd === "remove"
+          ? "Обращение №" + t.ticket_number + " в корзине"
+          : cmd === "restore"
+            ? "Обращение №" +
+              t.ticket_number +
+              " восстановлено в статусе «Закрыто»"
+            : "",
+      );
     } catch (e) {
       E((e as Error).message);
     } finally {
@@ -343,48 +353,50 @@ function Dialog({
             ? "Назначен сотрудник"
             : "Без ответственного"}
       </p>
-      <fieldset disabled={busy} className="flex flex-wrap gap-2">
-        {data.boss && (
-          <select
-            aria-label="Назначить клуб"
-            className={field}
-            value={t.studio_id || ""}
-            onChange={(e) => act("route", e.target.value)}
-          >
-            <option value="" disabled>
-              Назначить клуб
-            </option>
-            {data.clubs.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
+      {!t.deleted_at && (
+        <fieldset disabled={busy} className="flex flex-wrap gap-2">
+          {data.boss && (
+            <select
+              aria-label="Назначить клуб"
+              className={field}
+              value={t.studio_id || ""}
+              onChange={(e) => act("route", e.target.value)}
+            >
+              <option value="" disabled>
+                Назначить клуб
               </option>
-            ))}
+              {data.clubs.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            aria-label="Сменить статус"
+            disabled={!t.manage}
+            value={t.status}
+            className={field}
+            onChange={(e) => act("status", e.target.value)}
+          >
+            {options(states)}
           </select>
-        )}
-        <select
-          aria-label="Сменить статус"
-          disabled={!t.manage}
-          value={t.status}
-          className={field}
-          onChange={(e) => act("status", e.target.value)}
-        >
-          {options(states)}
-        </select>
-        <select
-          aria-label="Тема"
-          disabled={!t.manage}
-          value={t.topic}
-          className={field}
-          onChange={(e) => act("topic", e.target.value)}
-        >
-          {options(topics)}
-        </select>
-        {t.manage && !t.mine && (!t.taken || data.boss) && (
-          <button className={field} onClick={() => act("take")}>
-            Взять в работу
-          </button>
-        )}
-      </fieldset>
+          <select
+            aria-label="Тема"
+            disabled={!t.manage}
+            value={t.topic}
+            className={field}
+            onChange={(e) => act("topic", e.target.value)}
+          >
+            {options(topics)}
+          </select>
+          {t.manage && !t.mine && (!t.taken || data.boss) && (
+            <button className={field} onClick={() => act("take")}>
+              Взять в работу
+            </button>
+          )}
+        </fieldset>
+      )}
       <div className="my-4 max-h-[45vh] overflow-auto space-y-3">
         {messages.map((m) => (
           <div
@@ -419,7 +431,7 @@ function Dialog({
           {error}
         </p>
       )}
-      {(t.reply || t.manage) && (
+      {!t.deleted_at && (t.reply || t.manage) && (
         <>
           <textarea
             disabled={busy}
@@ -455,13 +467,46 @@ function Dialog({
                 >
                   <span aria-hidden="true">🔒</span> Добавить внутреннюю заметку
                 </button>
-                <span id="note-privacy" className="text-center text-xs text-amber-100/80">
+                <span
+                  id="note-privacy"
+                  className="text-center text-xs text-amber-100/80"
+                >
                   Клиент не увидит эту запись
                 </span>
               </div>
             )}
           </fieldset>
         </>
+      )}
+      {t.can_remove && (
+        <div className="mt-5 border-t border-white/10 pt-3 text-right">
+          {t.deleted_at ? (
+            <button
+              className={field}
+              disabled={busy}
+              onClick={() => act("restore", t.revision)}
+            >
+              Восстановить как закрытое
+            </button>
+          ) : (
+            <button
+              className="rounded-lg px-3 py-2 text-sm text-rose-300 hover:bg-rose-400/10"
+              disabled={busy}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "Переместить обращение №" +
+                      t.ticket_number +
+                      " в корзину? Сотрудники потеряют доступ. История сохранится. Уже поставленные в очередь ответы будут отправлены.",
+                  )
+                )
+                  void act("remove", t.revision);
+              }}
+            >
+              Удалить обращение
+            </button>
+          )}
+        </div>
       )}
     </section>
   );

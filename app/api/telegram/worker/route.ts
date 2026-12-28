@@ -13,8 +13,8 @@ export const dynamic = "force-dynamic";
 const DEFAULT_BATCH_SIZE = 20;
 const MAX_BATCH_SIZE = 20;
 const MAX_BODY_BYTES = 4 * 1024;
-const SUPABASE_TIMEOUT_MS = 2_000;
-const TELEGRAM_TIMEOUT_MS = 2_500;
+const SUPABASE_TIMEOUT_MS = 8_000;
+const TELEGRAM_TIMEOUT_MS = 8_000;
 
 type SupabaseConfig = { url: string; key: string };
 type ClaimedMessage = {
@@ -308,7 +308,7 @@ async function completeMessage(
   success: boolean,
   error: string | null,
 ): Promise<CompletionStatus> {
-  const result = await callSupabaseRpc<unknown>(
+  const persist = () => callSupabaseRpc<unknown>(
     config,
     "complete_messaging_outbox",
     {
@@ -318,6 +318,11 @@ async function completeMessage(
       p_error: error,
     },
   );
+  // Retry only the database acknowledgement with the same lease.
+  const result = await persist().catch(async () => {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return persist();
+  });
 
   const status = Array.isArray(result) ? result[0] : result;
 

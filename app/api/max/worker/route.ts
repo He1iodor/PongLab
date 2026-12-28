@@ -155,7 +155,7 @@ async function completeMessage(
   success: boolean,
   error: string | null,
 ): Promise<CompletionStatus> {
-  const result = await callSupabaseRpc<unknown>(
+  const persist = () => callSupabaseRpc<unknown>(
     config,
     "complete_messaging_outbox",
     {
@@ -165,6 +165,11 @@ async function completeMessage(
       p_error: error,
     },
   );
+  // Retry only the database acknowledgement with the same lease.
+  const result = await persist().catch(async () => {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return persist();
+  });
 
   const status = Array.isArray(result) ? result[0] : result;
 
